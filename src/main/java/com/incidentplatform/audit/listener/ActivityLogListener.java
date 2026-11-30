@@ -3,6 +3,7 @@ package com.incidentplatform.audit.listener;
 import com.incidentplatform.audit.entity.ActivityLog;
 import com.incidentplatform.audit.repository.ActivityLogRepository;
 import com.incidentplatform.identity.entity.User;
+import com.incidentplatform.incident.event.CommentAddedEvent;
 import com.incidentplatform.incident.event.IncidentAssignedEvent;
 import com.incidentplatform.incident.event.IncidentCreatedEvent;
 import com.incidentplatform.incident.event.IncidentDeletedEvent;
@@ -53,6 +54,11 @@ public class ActivityLogListener {
     @EventListener
     public void onIncidentDeleted(IncidentDeletedEvent event) {
         saveLog(event.actor(), "DELETED", event.incidentId(), event.title(), null);
+    }
+
+    @EventListener
+    public void onCommentAdded(CommentAddedEvent event) {
+        saveLog(event.actor(), "COMMENT_ADDED", event.incident().getId(), null, event.comment().getContent());
     }
 
     private void saveLog(User actor, String action, Long entityId, String oldValue, String newValue) {

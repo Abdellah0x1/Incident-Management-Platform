@@ -2,6 +2,7 @@ package com.incidentplatform.notification.listener;
 
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.entity.Incident;
+import com.incidentplatform.incident.event.CommentAddedEvent;
 import com.incidentplatform.incident.event.IncidentAssignedEvent;
 import com.incidentplatform.incident.event.IncidentCreatedEvent;
 import com.incidentplatform.incident.event.IncidentStatusChangedEvent;
@@ -75,6 +76,30 @@ public class NotificationListener {
                     String.format("You have been assigned to incident #%d '%s'.",
                             incident.getId(), incident.getTitle()),
                     NotificationType.INCIDENT_ASSIGNED
+            );
+        }
+    }
+
+    @EventListener
+    public void onCommentAdded(CommentAddedEvent event) {
+        Incident incident = event.incident();
+        Set<User> recipients = new HashSet<>();
+        if (incident.getCreatedBy() != null) {
+            recipients.add(incident.getCreatedBy());
+        }
+        if (incident.getAssignedTo() != null) {
+            recipients.add(incident.getAssignedTo());
+        }
+        recipients.removeIf(u -> u.getId().equals(event.actor().getId()));
+
+        for (User recipient : recipients) {
+            saveNotification(
+                    recipient,
+                    incident,
+                    "New Comment on Incident",
+                    String.format("%s commented on incident #%d '%s'.",
+                            event.actor().getUsername(), incident.getId(), incident.getTitle()),
+                    NotificationType.COMMENT_ADDED
             );
         }
     }
