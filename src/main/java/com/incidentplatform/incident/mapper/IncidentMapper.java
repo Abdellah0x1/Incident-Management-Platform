@@ -5,12 +5,17 @@ import com.incidentplatform.incident.dto.response.IncidentResponse;
 import com.incidentplatform.incident.dto.response.IncidentSummaryResponse;
 import com.incidentplatform.incident.dto.response.UserSummary;
 import com.incidentplatform.incident.entity.Incident;
+import com.incidentplatform.sla.dto.response.SlaStatusResponse;
 import org.springframework.stereotype.Component;
 
 @Component
 public class IncidentMapper {
 
     public IncidentResponse toResponse(Incident incident) {
+        return toResponse(incident, null);
+    }
+
+    public IncidentResponse toResponse(Incident incident, SlaStatusResponse sla) {
         return new IncidentResponse(
                 incident.getId(),
                 incident.getTitle(),
@@ -27,7 +32,8 @@ public class IncidentMapper {
                 incident.getResolvedAt(),
                 incident.getClosedAt(),
                 incident.getComments() != null ? incident.getComments().size() : 0,
-                incident.getAttachments() != null ? incident.getAttachments().size() : 0
+                incident.getAttachments() != null ? incident.getAttachments().size() : 0,
+                sla
         );
     }
 

@@ -77,6 +77,11 @@ public class SlaService {
         return mapper.toStatusResponse(findSlaStatusOrThrow(incident.getId()));
     }
 
+    @Transactional(readOnly = true)
+    public SlaStatusResponse getSlaStatusByIncidentId(Long incidentId) {
+        return mapper.toStatusResponse(findSlaStatusOrThrow(incidentId));
+    }
+
     @Transactional
     public void deleteSla(Long incidentId) {
         slaStatusRepository.findByIncidentId(incidentId)
