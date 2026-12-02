@@ -9,6 +9,8 @@ import com.incidentplatform.incident.event.IncidentCreatedEvent;
 import com.incidentplatform.incident.event.IncidentDeletedEvent;
 import com.incidentplatform.incident.event.IncidentStatusChangedEvent;
 import com.incidentplatform.incident.event.IncidentUpdatedEvent;
+import com.incidentplatform.sla.event.SlaBreachedEvent;
+import com.incidentplatform.sla.event.SlaWarningEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -59,6 +61,16 @@ public class ActivityLogListener {
     @EventListener
     public void onCommentAdded(CommentAddedEvent event) {
         saveLog(event.actor(), "COMMENT_ADDED", event.incident().getId(), null, event.comment().getContent());
+    }
+
+    @EventListener
+    public void onSlaWarning(SlaWarningEvent event) {
+        saveLog(null, "SLA_WARNING", event.slaStatus().getIncident().getId(), event.slaType(), "WARNING");
+    }
+
+    @EventListener
+    public void onSlaBreached(SlaBreachedEvent event) {
+        saveLog(null, "SLA_BREACHED", event.slaStatus().getIncident().getId(), event.slaType(), "BREACHED");
     }
 
     private void saveLog(User actor, String action, Long entityId, String oldValue, String newValue) {
