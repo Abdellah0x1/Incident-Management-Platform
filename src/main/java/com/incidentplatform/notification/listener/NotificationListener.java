@@ -9,6 +9,8 @@ import com.incidentplatform.incident.event.IncidentStatusChangedEvent;
 import com.incidentplatform.notification.entity.Notification;
 import com.incidentplatform.notification.entity.NotificationType;
 import com.incidentplatform.notification.repository.NotificationRepository;
+import com.incidentplatform.sla.event.SlaBreachedEvent;
+import com.incidentplatform.sla.event.SlaWarningEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
@@ -102,6 +104,47 @@ public class NotificationListener {
                     NotificationType.COMMENT_ADDED
             );
         }
+    }
+
+    @EventListener
+    public void onSlaWarning(SlaWarningEvent event) {
+        Incident incident = event.slaStatus().getIncident();
+        for (User recipient : collectIncidentRecipients(incident)) {
+            saveNotification(
+                    recipient,
+                    incident,
+                    "SLA Warning",
+                    String.format("%s SLA is nearing deadline for incident #%d '%s'.",
+                            event.slaType(), incident.getId(), incident.getTitle()),
+                    NotificationType.SLA_WARNING
+            );
+        }
+    }
+
+    @EventListener
+    public void onSlaBreached(SlaBreachedEvent event) {
+        Incident incident = event.slaStatus().getIncident();
+        for (User recipient : collectIncidentRecipients(incident)) {
+            saveNotification(
+                    recipient,
+                    incident,
+                    "SLA Breached",
+                    String.format("%s SLA has been breached for incident #%d '%s'.",
+                            event.slaType(), incident.getId(), incident.getTitle()),
+                    NotificationType.SLA_BREACHED
+            );
+        }
+    }
+
+    private Set<User> collectIncidentRecipients(Incident incident) {
+        Set<User> recipients = new HashSet<>();
+        if (incident.getCreatedBy() != null) {
+            recipients.add(incident.getCreatedBy());
+        }
+        if (incident.getAssignedTo() != null) {
+            recipients.add(incident.getAssignedTo());
+        }
+        return recipients;
     }
 
     private void saveNotification(User recipient, Incident incident, String title, String message, NotificationType type) {

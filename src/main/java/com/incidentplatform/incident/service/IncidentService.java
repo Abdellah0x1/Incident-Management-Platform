@@ -149,8 +149,8 @@ public class IncidentService {
     public void deleteIncident(Long incidentId) {
         Incident incident = findIncidentOrThrow(incidentId);
         String title = incident.getTitle();
-        incidentRepository.delete(incident);
         eventPublisher.publishEvent(new IncidentDeletedEvent(incidentId, title, authUtils.getCurrentUser()));
+        incidentRepository.delete(incident);
     }
 
     private void recordTransitionTimestamp(Incident incident, IncidentStatus targetStatus) {
