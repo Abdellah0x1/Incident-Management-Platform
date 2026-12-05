@@ -12,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -22,6 +23,7 @@ public class ServiceController {
     private final ServiceService serviceService;
 
     @PostMapping
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<ServiceResponse> createService(@Valid @RequestBody CreateServiceRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(serviceService.createService(request));
     }
@@ -38,6 +40,7 @@ public class ServiceController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<ServiceResponse> updateService(
             @PathVariable Long id,
             @Valid @RequestBody UpdateServiceRequest request) {
@@ -45,6 +48,7 @@ public class ServiceController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<ServiceResponse> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateServiceStatusRequest request) {
@@ -52,6 +56,7 @@ public class ServiceController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ADMIN')")
     public ResponseEntity<Void> deleteService(@PathVariable Long id) {
         serviceService.deleteService(id);
         return ResponseEntity.noContent().build();

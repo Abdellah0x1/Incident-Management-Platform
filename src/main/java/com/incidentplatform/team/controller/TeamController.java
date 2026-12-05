@@ -12,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -22,6 +23,7 @@ public class TeamController {
     private final TeamService teamService;
 
     @PostMapping
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<TeamResponse> createTeam(@Valid @RequestBody CreateTeamRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(teamService.createTeam(request));
     }
@@ -38,6 +40,7 @@ public class TeamController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<TeamResponse> updateTeam(
             @PathVariable Long id,
             @Valid @RequestBody UpdateTeamRequest request) {
@@ -45,17 +48,20 @@ public class TeamController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ADMIN')")
     public ResponseEntity<Void> deleteTeam(@PathVariable Long id) {
         teamService.deleteTeam(id);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/members/{userId}")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<TeamResponse> addMember(@PathVariable Long id, @PathVariable Long userId) {
         return ResponseEntity.ok(teamService.addMember(id, userId));
     }
 
     @DeleteMapping("/{id}/members/{userId}")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<TeamResponse> removeMember(@PathVariable Long id, @PathVariable Long userId) {
         return ResponseEntity.ok(teamService.removeMember(id, userId));
     }
