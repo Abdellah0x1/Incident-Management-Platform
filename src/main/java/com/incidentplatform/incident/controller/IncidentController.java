@@ -18,6 +18,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -55,6 +56,7 @@ public class IncidentController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<IncidentResponse> updateIncident(
             @PathVariable Long id,
             @Valid @RequestBody UpdateIncidentRequest request) {
@@ -62,6 +64,7 @@ public class IncidentController {
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<IncidentResponse> transitionStatus(
             @PathVariable Long id,
             @Valid @RequestBody TransitionStatusRequest request) {
@@ -69,6 +72,7 @@ public class IncidentController {
     }
 
     @PatchMapping("/{id}/assign")
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<IncidentResponse> assignIncident(
             @PathVariable Long id,
             @RequestBody AssignIncidentRequest request) {
@@ -76,6 +80,7 @@ public class IncidentController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('ADMIN')")
     public ResponseEntity<Void> deleteIncident(@PathVariable Long id) {
         incidentService.deleteIncident(id);
         return ResponseEntity.noContent().build();
