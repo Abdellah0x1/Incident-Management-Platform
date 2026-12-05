@@ -54,7 +54,17 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests ->
-                        requests.requestMatchers("/api/auth/login", "/api/auth/logout", "/api/auth/signup").permitAll()
+                        requests.requestMatchers(
+                                        "/api/auth/login",
+                                        "/api/auth/logout",
+                                        "/api/auth/signup",
+                                        "/swagger-ui/**",
+                                        "/swagger-ui.html",
+                                        "/v3/api-docs/**",
+                                        "/actuator/health",
+                                        "/actuator/info"
+                                ).permitAll()
+                                .requestMatchers("/actuator/**").hasAuthority("ADMIN")
                                 .anyRequest().authenticated());
         http.addFilterBefore(jwtAuthFilter,UsernamePasswordAuthenticationFilter.class);
         http.exceptionHandling(exception -> exception.authenticationEntryPoint(authEntryPoint).accessDeniedHandler(accessDeniedHandler));
