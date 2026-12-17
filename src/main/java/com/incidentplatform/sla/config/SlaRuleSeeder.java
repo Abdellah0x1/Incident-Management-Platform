@@ -44,3 +44,4 @@ public class SlaRuleSeeder implements ApplicationRunner {
         return rule;
     }
 }
+    
