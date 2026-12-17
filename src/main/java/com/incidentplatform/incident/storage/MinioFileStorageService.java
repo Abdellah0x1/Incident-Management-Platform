@@ -47,7 +47,7 @@ public class MinioFileStorageService implements FileStorageService {
             return objectKey;
         } catch (Exception ex) {
             log.error("Failed to upload file '{}' to MinIO: {}", objectKey, ex.getMessage());
-            throw new ApiException("Failed to store file: " + ex.getMessage());
+            throw new ApiException("Failed to store file");
         }
     }
 
@@ -62,7 +62,7 @@ public class MinioFileStorageService implements FileStorageService {
             );
         } catch (Exception ex) {
             log.error("Failed to load file '{}' from MinIO: {}", objectKey, ex.getMessage());
-            throw new ApiException("Failed to load file: " + ex.getMessage());
+            throw new ApiException("Failed to load file");
         }
     }
 
@@ -77,7 +77,7 @@ public class MinioFileStorageService implements FileStorageService {
             );
         } catch (Exception ex) {
             log.error("Failed to delete file '{}' from MinIO: {}", objectKey, ex.getMessage());
-            throw new ApiException("Failed to delete file: " + ex.getMessage());
+            throw new ApiException("Failed to delete file");
         }
     }
 
@@ -93,7 +93,8 @@ public class MinioFileStorageService implements FileStorageService {
                 log.info("Created MinIO bucket '{}'", bucket);
             }
         } catch (Exception ex) {
-            throw new ApiException("Failed to verify or create MinIO bucket: " + ex.getMessage());
+            log.error("Failed to prepare storage bucket", ex);
+            throw new ApiException("File storage is unavailable");
         }
     }
 

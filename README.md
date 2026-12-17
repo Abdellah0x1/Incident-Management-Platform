@@ -1,5 +1,89 @@
 # Incident Management Platform backend
 
+## Local development
+
+The checked-in Compose stack is for development. Its ports bind to loopback.
+Spring Boot does not automatically start Compose.
+
+1. If you have no local `.env`, copy [the example](.env.example) to `.env`.
+   Set the database name, user and password, MinIO root credentials, a new
+   JWT signing key and a lifetime in milliseconds. Keep the file private.
+2. For an empty database, follow the first-admin instructions below before
+   starting the backend. Run `docker compose config --quiet` to check the
+   configuration without printing secrets, then `docker compose up --build -d`.
+3. Check `http://localhost:8080/actuator/health`. The dev profile allows
+   the UI on localhost ports 5173 and 3000. It creates four example SLA rules
+   only when the rules table is empty.
+
+To run the application from your IDE, start only `postgres` and `minio`
+in Compose. Set `SPRING_PROFILES_ACTIVE=dev` and supply the same environment
+variables to the process. The IDE run uses PostgreSQL on localhost port
+54321 and MinIO on port 9000. Spring does not read the Compose `.env` file.
+
+## First administrator
+
+Startup creates no administrator by default. Before exposing a new instance
+to users, run one backend instance with these temporary settings supplied
+through the deployment environment or the local Compose `.env`.
+
+| Variable | Value |
+| --- | --- |
+| `APP_BOOTSTRAP_ENABLED` | `true` for the initial run |
+| `APP_BOOTSTRAP_USERNAME` | A unique username of 3–50 characters |
+| `APP_BOOTSTRAP_EMAIL` | An unused email address |
+| `APP_BOOTSTRAP_PASSWORD` | A new random password, at least 8 characters and at most 72 UTF-8 bytes |
+
+Verify login and the `ADMIN` role at `GET /api/users/me`. Remove all four
+settings and restart the backend. For Compose use
+`docker compose up -d --force-recreate backend`. Repeated bootstrap skips
+an existing administrator. A username or email collision fails startup
+without promoting an existing user. Bootstrap cannot reset a password.
+Leaving it enabled could recreate an administrator after the last one is removed.
+
+## Production
+
+Use the packaged application with `SPRING_PROFILES_ACTIVE=prod` (also the
+default when no profile is selected). Supply these settings from the
+deployment environment. Do not use the development Compose stack in production.
+
+| Variable | Required configuration |
+| --- | --- |
+| `DATABASE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | PostgreSQL JDBC URL and application credentials |
+| `JWT_SECRET`, `JWT_EXPIRATION_MS` | Base64URL encoding of at least 32 random bytes and a lifetime of at least 1000 ms |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated HTTPS origins such as `https://app.example.test`, without paths, wildcards or trailing slashes |
+| `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Storage endpoint and application credentials. Override `MINIO_BUCKET` if needed. |
+
+Serve the UI and API over HTTPS on the same site. The production cookie
+uses Secure, HttpOnly, SameSite=Lax and path `/api`. Login and logout
+use the same cookie scope. Changing the signing key invalidates existing
+sessions. Keep it stable across replicas and routine restarts.
+
+Flyway expects an empty schema or an existing migration history. Verify
+legacy databases before upgrading. Production does not seed development
+rules. Before accepting incidents, use an administrator to configure
+`PUT /api/sla-rules` for LOW, MEDIUM, HIGH and CRITICAL with the approved
+response minutes, resolution minutes and warning percentage. Confirm
+all four via `GET /api/sla-rules`. Missing rules currently roll back creation.
+
+### Existing development installations
+
+Earlier revisions tracked environment values and included a default admin
+password. Removing a file from Git does not erase those revisions. Replace
+any reused values. For a local signing key, PowerShell 7 can generate a
+value without printing it to the terminal.
+
+```powershell
+$key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).TrimEnd('=').Replace('+','-').Replace('/','_')
+```
+
+Save it privately as `JWT_SECRET`. On a populated database, use the
+PostgreSQL owner's authenticated psql session and `\password` for the
+application role, then update the matching local password. Changing the
+Compose value alone will not update an initialized volume. Replace any
+old seeded administrator password through an authorized account recovery
+process. Recreate affected containers and verify login before resuming use.
+Keep existing database volumes intact.
+
 ## Running the tests
 
 Use JDK 21 and the Maven wrapper from this directory. Integration tests also
