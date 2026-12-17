@@ -1,0 +1,25 @@
+spring:
+  docker:
+    compose:
+      enabled: false
+  datasource:
+    # Fail closed if a test starts this profile without its container.
+    url: jdbc:postgresql://127.0.0.1:1/no_test_container
+  flyway:
+    baseline-on-migrate: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+jwt:
+  secret: "bG9jYWwtdGVzdC1vbmx5LXNpZ25pbmcta2V5LWZvci1jb29raWVz"
+  expiration: 600000
+  cookieSecure: false
+
+minio:
+  endpoint: http://127.0.0.1:1
+
+logging:
+  level:
+    com.incidentplatform: WARN
+    org.testcontainers: INFO

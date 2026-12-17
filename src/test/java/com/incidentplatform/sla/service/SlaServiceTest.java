@@ -12,10 +12,16 @@ import com.incidentplatform.sla.mapper.SlaMapper;
 import com.incidentplatform.sla.repository.SlaRuleRepository;
 import com.incidentplatform.sla.repository.SlaStatusRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.lang.reflect.Proxy;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -94,6 +100,38 @@ class SlaServiceTest {
         assertEquals(LocalDateTime.of(2026, 12, 1, 11, 0), status.resolutionDeadline());
         assertEquals(SlaState.ACTIVE, status.responseState());
         assertEquals(SlaState.ACTIVE, status.resolutionState());
+    }
+
+    @Test
+    @Tag("legacy-gap")
+    void missingRuleCurrentlyInterruptsInitialization() {
+        ruleStore.remove(incident.getSeverity());
+
+        assertThrows(ResourceNotFoundException.class, () -> slaService.initializeSla(incident));
+        assertTrue(statusStore.isEmpty());
+    }
+
+    // Characterize the window between a deadline and the next scheduled check.
+    // These assertions must change when the service starts evaluating action times.
+    @ParameterizedTest
+    @EnumSource(value = SlaState.class, names = {"ACTIVE", "WARNING"})
+    @Tag("legacy-gap")
+    void lateActionsCurrentlyCountAsMetBeforeTheNextScan(SlaState initial) {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-01T10:15:20Z"), ZoneOffset.UTC);
+        LocalDateTime acknowledged = LocalDateTime.now(clock);
+        LocalDateTime resolved = acknowledged.plusMinutes(45);
+        slaService.initializeSla(incident);
+        SlaStatus status = statusStore.get(incident.getId());
+        status.setResponseState(initial);
+        status.setResolutionState(initial);
+
+        assertEquals(status.getResponseDeadline().plusSeconds(20), acknowledged);
+        incident.setAcknowledgedAt(acknowledged);
+        assertEquals(SlaState.MET, slaService.markResponseMet(incident).responseState());
+
+        assertEquals(status.getResolutionDeadline().plusSeconds(20), resolved);
+        incident.setResolvedAt(resolved);
+        assertEquals(SlaState.MET, slaService.markResolutionMet(incident).resolutionState());
     }
 
     @Test
