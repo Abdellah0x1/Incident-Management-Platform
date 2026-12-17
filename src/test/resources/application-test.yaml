@@ -18,6 +18,12 @@ jwt:
 
 minio:
   endpoint: http://127.0.0.1:1
+  access-key: test-only
+  secret-key: test-only
+
+cors:
+  allowed-origins:
+    - http://localhost:5173
 
 logging:
   level:

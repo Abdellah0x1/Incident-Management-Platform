@@ -27,6 +27,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.io.ByteArrayInputStream;
+import java.net.CookieManager;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -41,7 +46,7 @@ import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
-@Sql(scripts = "/fixtures/v1.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(scripts = {"/fixtures/v1.sql", "/fixtures/sla-rules.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class BackendApplicationIT {
 
     private static final String PASSWORD = "fixture-login-only";
@@ -89,10 +94,43 @@ class BackendApplicationIT {
 
     @Test
     void anonymousReadsAndBadPasswordsAreRejected() {
-        client.get().uri("/api/incidents/401").exchange().expectStatus().isUnauthorized();
+        client.get().uri("/api/incidents/401").exchange().expectStatus().isUnauthorized()
+                .expectBody().jsonPath("$.message").isEqualTo("Authentication required");
+        client.get().uri("/api/users/me").cookie(COOKIE, "malformed").exchange()
+                .expectStatus().isUnauthorized();
         client.post().uri("/api/auth/login").contentType(APPLICATION_JSON)
                 .body(Map.of("email", "employee@example.test", "password", "wrong-password"))
                 .exchange().expectStatus().isUnauthorized().expectCookie().doesNotExist(COOKIE);
+    }
+
+    @Test
+    void browserCookieJarRestoresLoginOnReloadAndClearsOnLogout(@LocalServerPort int port) throws Exception {
+        URI api = URI.create("http://127.0.0.1:" + port + "/api/");
+        var jar = new CookieManager();
+        try (var browser = HttpClient.newBuilder().cookieHandler(jar).build()) {
+            var login = HttpRequest.newBuilder(api.resolve("auth/login"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            "{\"email\":\"employee@example.test\",\"password\":\"" + PASSWORD + "\"}")).build();
+            var me = HttpRequest.newBuilder(api.resolve("users/me")).GET().build();
+            var logout = HttpRequest.newBuilder(api.resolve("auth/logout"))
+                    .POST(HttpRequest.BodyPublishers.noBody()).build();
+            var discard = HttpResponse.BodyHandlers.discarding();
+            assertEquals(200, browser.send(login, discard).statusCode());
+            assertEquals(200, browser.send(me, discard).statusCode());
+            assertEquals(200, browser.send(me, discard).statusCode());
+            assertEquals(200, browser.send(logout, discard).statusCode());
+            assertEquals(401, browser.send(me, discard).statusCode());
+        }
+    }
+
+    @Test
+    void unexpectedFailureDoesNotExposeInternals() {
+        when(storage.load("fixtures/trace")).thenThrow(new IllegalStateException("internal storage detail"));
+        login("dual").get().uri("/api/incidents/401/attachments/601/download").exchange()
+                .expectStatus().isEqualTo(500).expectBody()
+                .jsonPath("$.message").isEqualTo("An unexpected error occurred")
+                .jsonPath("$.trace").doesNotExist();
     }
 
     @Test
