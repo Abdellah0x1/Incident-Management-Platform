@@ -93,7 +93,7 @@ class IncidentServiceTest {
                 UserRepository.class.getClassLoader(),
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "findById" -> Optional.ofNullable(userStore.get(args[0]));
+                    case "findForUpdate" -> Optional.ofNullable(userStore.get(args[0]));
                     default -> throw new UnsupportedOperationException(method.getName());
                 }
         );

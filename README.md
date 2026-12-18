@@ -91,6 +91,40 @@ old seeded administrator password through an authorized account recovery
 process. Recreate affected containers and verify login before resuming use.
 Keep existing database volumes intact.
 
+## Account lifecycle and the V2 upgrade
+
+V2 keeps existing user IDs and marks all accounts active at generation zero.
+Cookies now contain a user ID and a session generation. **Everyone must sign
+in once after upgrading from V1.** Verify access to an administrator account
+and back up the database before the upgrade. Drain all older API instances
+before starting the new release and letting administrators change accounts.
+Older builds accept legacy cookies and expose hard deletion. If the upgrade
+fails, pause the affected operations and repair forward with the new columns
+and audit history intact.
+
+Use an authenticated administrator session for the following operations.
+The lifecycle commands take no request body.
+
+| Request | Effect |
+| --- | --- |
+| `GET /api/users` | Lists active accounts for ordinary pickers. Admins can add `?state=INACTIVE` or `?state=ALL`. |
+| `POST /api/users/{id}/deactivate` | Blocks password login and revokes every existing cookie on the next request after commit. |
+| `GET /api/users/{id}/outstanding-assignments?page=0&size=20` | Returns incident IDs, titles, statuses and service IDs for work still assigned to that account. |
+| `POST /api/users/{id}/reactivate` | Restores login eligibility. Require a fresh sign-in on each device. |
+| `DELETE /api/users/{id}` | Returns 410 to administrators. Older clients must use the new commands. |
+
+Deactivation preserves memberships, past contributions and existing assignments.
+Use the returned `outstandingAssignments` URL to review OPEN, ACKNOWLEDGED and
+INVESTIGATING incidents. Reassign them via the normal incident assignment
+endpoint. A reopened incident can reappear in this list. New assignments to
+inactive users return 409. Repeated lifecycle commands report `changed=false`
+without duplicating audit records. Only admins can see account events.
+
+An administrator cannot self-deactivate, demote the last active administrator
+or change a disabled user's role. Deactivation and role changes use the same
+transaction-scoped PostgreSQL advisory lock. Bootstrap never reactivates an
+existing administrator.
+
 ## Running the tests
 
 Use JDK 21 and the Maven wrapper from this directory. Integration tests also
@@ -109,7 +143,7 @@ PostgreSQL and signs in through the real login endpoint. It replaces file
 storage with a test double. The migration suite starts a separate database,
 loads [the V1 fixture](src/test/resources/fixtures/v1.sql), then migrates to
 the latest version and checks that legacy data survives a second run.
-Testcontainers disposes of both databases. No local database, Compose stack,
+Testcontainers disposes of the test databases. No local database, Compose stack,
 MinIO server or `.env` file is required.
 
 V1 stores a single global role per user. The `dual` account belongs to both

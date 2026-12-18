@@ -77,6 +77,13 @@ public class GlobalExceptionHandler {
         return errorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<?> handleConflict(ConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "status", 409, "error", "Conflict", "code", ex.getCode(),
+                "message", ex.getMessage(), "timestamp", Instant.now().toString()));
+    }
+
     @ExceptionHandler(InvalidTransitionException.class)
     public ResponseEntity<?> handleInvalidTransitionException(InvalidTransitionException ex){
         return errorResponse(HttpStatus.CONFLICT, ex.getMessage());

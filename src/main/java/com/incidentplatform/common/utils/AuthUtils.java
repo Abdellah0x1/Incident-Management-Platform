@@ -1,11 +1,10 @@
 package com.incidentplatform.common.utils;
 
-
-import com.incidentplatform.common.Exception.ApiException;
 import com.incidentplatform.common.security.UserDetailsImpl;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -23,13 +22,15 @@ public class AuthUtils {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
         if (authentication == null || !authentication.isAuthenticated()) {
-            throw new ApiException("No authenticated user found");
+            throw new BadCredentialsException("No authenticated user found");
         }
 
         UserDetailsImpl userDetails = (UserDetailsImpl) authentication.getPrincipal();
 
         return userRepository.findById(userDetails.getId())
-                .orElseThrow(() -> new ApiException("Authenticated user not found in database"));
+                .filter(User::isActive)
+                .filter(user -> user.getSessionGeneration() == userDetails.getSessionGeneration())
+                .orElseThrow(() -> new BadCredentialsException("Invalid session"));
     }
 
     /**
