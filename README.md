@@ -5,6 +5,13 @@
 The checked-in Compose stack is for development. Its ports bind to loopback.
 Spring Boot does not automatically start Compose.
 
+Compose builds MinIO locally from the [pinned upstream source release](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
+using [docker/minio/Dockerfile](docker/minio/Dockerfile). The first build
+downloads Go modules and can take several minutes. Docker caches the image
+for subsequent starts. To troubleshoot the services independently, run
+`docker compose pull postgres` and `docker compose build minio`. The storage
+health check uses the MinIO readiness endpoint on port 9000.
+
 1. If you have no local `.env`, copy [the example](.env.example) to `.env`.
    Set the database name, user and password, MinIO root credentials, a new
    JWT signing key and a lifetime in milliseconds. Keep the file private.
