@@ -1,5 +1,6 @@
 package com.incidentplatform.identity.dto.response;
 
+import com.incidentplatform.identity.entity.AccountState;
 import com.incidentplatform.identity.entity.ROLE;
 
 import java.time.LocalDateTime;
@@ -9,6 +10,7 @@ public record UserResponse(
         String username,
         String email,
         ROLE role,
+        AccountState accountState,
         LocalDateTime createdAt
 ) {
 }

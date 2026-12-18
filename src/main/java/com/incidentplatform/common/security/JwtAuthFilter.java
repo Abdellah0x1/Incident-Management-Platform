@@ -25,10 +25,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String email = jwtUtils.getAuthenticatedEmail(request);
-        if (email != null) {
+        var session = jwtUtils.getSession(request);
+        if (session != null) {
             try {
-                var user = userDetailsService.loadUserByUsername(email);
+                var user = userDetailsService.loadSession(session);
                 var authentication = UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
                 authentication.setDetails(new WebAuthenticationDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authentication);

@@ -5,7 +5,7 @@ import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
-import com.incidentplatform.identity.dto.requests.UpdateUserRoleRequest;
+import com.incidentplatform.identity.entity.AccountState;
 import com.incidentplatform.identity.dto.response.UserResponse;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
@@ -57,6 +57,10 @@ class UserServiceTest {
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "findById" -> Optional.ofNullable(userStore.get(args[0]));
+                    case "findByAccountState" -> {
+                        var filtered = userStore.values().stream().filter(u -> u.getAccountState() == args[0]).toList();
+                        yield new PageImpl<>(filtered, (Pageable) args[1], filtered.size());
+                    }
                     case "findAll" -> {
                         Pageable pageable = (Pageable) args[0];
                         List<User> all = userStore.values().stream().toList();
@@ -68,11 +72,6 @@ class UserServiceTest {
                         User u = (User) args[0];
                         userStore.put(u.getId(), u);
                         yield u;
-                    }
-                    case "delete" -> {
-                        User u = (User) args[0];
-                        userStore.remove(u.getId());
-                        yield null;
                     }
                     default -> throw new UnsupportedOperationException(method.getName());
                 }
@@ -113,7 +112,7 @@ class UserServiceTest {
 
     @Test
     void getAllUsersReturnsPagedResponse() {
-        PageResponse<UserResponse> page = userService.getAllUsers(PageRequest.of(0, 10));
+        PageResponse<UserResponse> page = userService.getAllUsers("ACTIVE", PageRequest.of(0, 10));
         assertEquals(2, page.totalElements());
         assertEquals(2, page.content().size());
     }
@@ -124,16 +123,20 @@ class UserServiceTest {
     }
 
     @Test
-    void updateUserRoleChangesRole() {
-        UserResponse updated = userService.updateUserRole(2L, new UpdateUserRoleRequest(ROLE.INCIDENT_MANAGER));
-        assertEquals(ROLE.INCIDENT_MANAGER, updated.role());
+    void inactiveAccountsRemainAvailableForHistoryAndAdminReview() {
+        userStore.get(2L).changeState(AccountState.INACTIVE);
+        var page = PageRequest.of(0, 10);
+        assertEquals(1, userService.getAllUsers("ACTIVE", page).totalElements());
+        assertEquals(2, userService.getAllUsers("ALL", page).totalElements());
+        assertEquals(AccountState.INACTIVE, userService.getUser(2L).accountState());
     }
 
     @Test
-    void deleteUserRejectsSelfDeletionAndDeletesOtherUser() {
-        assertThrows(ApiException.class, () -> userService.deleteUser(1L));
-
-        userService.deleteUser(2L);
-        assertFalse(userStore.containsKey(2L));
+    void reactivationDoesNotResetSessionGeneration() {
+        currentUser.changeState(AccountState.INACTIVE);
+        currentUser.changeState(AccountState.INACTIVE);
+        currentUser.changeState(AccountState.ACTIVE);
+        assertTrue(currentUser.isActive());
+        assertEquals(1, currentUser.getSessionGeneration());
     }
 }

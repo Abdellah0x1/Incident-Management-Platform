@@ -8,6 +8,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
@@ -15,6 +16,8 @@ import java.util.Set;
 
 @Entity
 @Table(name = "incidents")
+// Concurrent changes to the title or status must not restore an earlier assignee.
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor

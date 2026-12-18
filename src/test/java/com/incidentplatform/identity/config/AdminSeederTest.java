@@ -1,5 +1,6 @@
 package com.incidentplatform.identity.config;
 
+import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,16 @@ class AdminSeederTest {
             var failure = assertThrows(IllegalStateException.class, () -> seeder.run(null));
             assertTrue(failure.getMessage().contains("APP_BOOTSTRAP_PASSWORD"));
             verify(users, never()).save(any(User.class));
+        });
+    }
+
+    @Test
+    void anExistingAdminRegardlessOfStatePreventsRebootstrap() {
+        when(users.existsByRole(ROLE.ADMIN)).thenReturn(true);
+        context.withPropertyValues("app.bootstrap.enabled=true").run(app -> {
+            app.getBean(AdminSeeder.class).run(null);
+            verify(users).existsByRole(ROLE.ADMIN);
+            verifyNoMoreInteractions(users);
         });
     }
 

@@ -4,11 +4,12 @@ import com.incidentplatform.team.entity.Team;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
@@ -18,7 +19,8 @@ import java.util.Set;
 @Table(name = "users")
 @Getter
 @Setter
-@AllArgsConstructor
+// A profile edit must not write back stale role or session fields.
+@DynamicUpdate
 @NoArgsConstructor
 @ToString(exclude = {"password", "teams"})
 public class User {
@@ -40,6 +42,26 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private ROLE role;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    @Setter(AccessLevel.NONE)
+    private AccountState accountState = AccountState.ACTIVE;
+
+    @Column(nullable = false)
+    @Setter(AccessLevel.NONE)
+    private long sessionGeneration;
+
+    public boolean isActive() {
+        return accountState == AccountState.ACTIVE;
+    }
+
+    public void changeState(AccountState state) {
+        if (isActive() && state == AccountState.INACTIVE) {
+            sessionGeneration = Math.incrementExact(sessionGeneration);
+        }
+        accountState = Objects.requireNonNull(state);
+    }
 
     private LocalDateTime createdAt;
 

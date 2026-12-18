@@ -11,5 +11,7 @@ public interface ActivityLogRepository extends JpaRepository<ActivityLog, Long> 
 
     Page<ActivityLog> findAllByOrderByTimestampDesc(Pageable pageable);
 
+    Page<ActivityLog> findByEntityTypeOrderByTimestampDesc(String entityType, Pageable pageable);
+
     Page<ActivityLog> findByEntityTypeAndEntityIdOrderByTimestampDesc(String entityType, Long entityId, Pageable pageable);
 }

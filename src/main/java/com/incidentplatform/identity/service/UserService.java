@@ -5,13 +5,15 @@ import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
-import com.incidentplatform.identity.dto.requests.UpdateUserRoleRequest;
 import com.incidentplatform.identity.dto.response.UserResponse;
+import com.incidentplatform.identity.entity.AccountState;
+import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.mapper.UserMapper;
 import com.incidentplatform.identity.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,29 +42,25 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<UserResponse> getAllUsers(Pageable pageable) {
-        return PageResponse.from(userRepository.findAll(pageable).map(userMapper::toResponse));
+    public PageResponse<UserResponse> getAllUsers(String state, Pageable pageable) {
+        if ("ACTIVE".equals(state)) {
+            return PageResponse.from(userRepository.findByAccountState(AccountState.ACTIVE, pageable)
+                    .map(userMapper::toResponse));
+        }
+        if (authUtils.getCurrentUser().getRole() != ROLE.ADMIN) {
+            throw new AccessDeniedException("Administrator required");
+        }
+        var users = switch (state) {
+            case "INACTIVE" -> userRepository.findByAccountState(AccountState.INACTIVE, pageable);
+            case "ALL" -> userRepository.findAll(pageable);
+            default -> throw new ApiException("Unknown user state");
+        };
+        return PageResponse.from(users.map(userMapper::toResponse));
     }
 
     @Transactional(readOnly = true)
     public UserResponse getUser(Long id) {
         return userMapper.toResponse(findUserOrThrow(id));
-    }
-
-    @Transactional
-    public UserResponse updateUserRole(Long id, UpdateUserRoleRequest request) {
-        User user = findUserOrThrow(id);
-        user.setRole(request.role());
-        return userMapper.toResponse(userRepository.save(user));
-    }
-
-    @Transactional
-    public void deleteUser(Long id) {
-        User user = findUserOrThrow(id);
-        if (user.getId().equals(authUtils.getCurrentUserId())) {
-            throw new ApiException("Cannot delete your own account");
-        }
-        userRepository.delete(user);
     }
 
     private User findUserOrThrow(Long id) {

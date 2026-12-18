@@ -1,5 +1,6 @@
 package com.incidentplatform.incident.service;
 
+import com.incidentplatform.common.Exception.ConflictException;
 import com.incidentplatform.common.Exception.InvalidTransitionException;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
@@ -45,6 +46,7 @@ public class IncidentService {
 
     @Transactional
     public IncidentResponse createIncident(CreateIncidentRequest request) {
+        User assignee = request.assignedToId() == null ? null : activeAssignee(request.assignedToId());
         User currentUser = authUtils.getCurrentUser();
 
         Incident incident = new Incident();
@@ -54,9 +56,7 @@ public class IncidentService {
         incident.setStatus(IncidentStatus.OPEN);
         incident.setCreatedBy(currentUser);
 
-        if (request.assignedToId() != null) {
-            incident.setAssignedTo(findUserOrThrow(request.assignedToId()));
-        }
+        incident.setAssignedTo(assignee);
         if (request.serviceId() != null) {
             incident.setService(findServiceOrThrow(request.serviceId()));
         }
@@ -137,7 +137,7 @@ public class IncidentService {
     public IncidentResponse assignIncident(Long incidentId, Long assignedToId) {
         Incident incident = findIncidentOrThrow(incidentId);
         User previousAssignee = incident.getAssignedTo();
-        User newAssignee = assignedToId != null ? findUserOrThrow(assignedToId) : null;
+        User newAssignee = assignedToId != null ? activeAssignee(assignedToId) : null;
         incident.setAssignedTo(newAssignee);
 
         Incident saved = incidentRepository.save(incident);
@@ -176,9 +176,13 @@ public class IncidentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Incident", "id", incidentId));
     }
 
-    private User findUserOrThrow(Long userId) {
-        return userRepository.findById(userId)
+    private User activeAssignee(Long userId) {
+        User user = userRepository.findForUpdate(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+        if (!user.isActive()) {
+            throw new ConflictException("INACTIVE_ASSIGNEE", "Choose an active assignee");
+        }
+        return user;
     }
 
     private com.incidentplatform.service.entity.Service findServiceOrThrow(Long serviceId) {

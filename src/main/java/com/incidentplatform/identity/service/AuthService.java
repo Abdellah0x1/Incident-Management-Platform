@@ -40,7 +40,7 @@ public class AuthService {
 
         user = userRepository.save(user);
 
-        ResponseCookie cookie = jwtUtils.getJwtCookie(user.getEmail());
+        ResponseCookie cookie = jwtUtils.getJwtCookie(user);
         response.setHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
         return new AuthResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name());
@@ -51,11 +51,11 @@ public class AuthService {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BadCredentialsException("Invalid email or password"));
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
+        if (!passwordEncoder.matches(request.getPassword(), user.getPassword()) || !user.isActive()) {
             throw new BadCredentialsException("Invalid email or password");
         }
 
-        ResponseCookie cookie = jwtUtils.getJwtCookie(request.getEmail());
+        ResponseCookie cookie = jwtUtils.getJwtCookie(user);
         response.setHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
         return new AuthResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name());

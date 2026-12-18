@@ -1,5 +1,6 @@
 package com.incidentplatform.common.utils;
 
+import com.incidentplatform.identity.entity.User;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -15,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.UUID;
 
 @Component
 public class JwtUtils {
@@ -41,9 +43,10 @@ public class JwtUtils {
         this.secure = secure;
     }
 
-    public ResponseCookie getJwtCookie(String email) {
+    public ResponseCookie getJwtCookie(User user) {
         Instant now = Instant.now();
-        String token = Jwts.builder().subject(email).issuedAt(Date.from(now))
+        String token = Jwts.builder().id(UUID.randomUUID().toString()).subject(user.getId().toString())
+                .claim("gen", user.getSessionGeneration()).issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(lifetime))).signWith(key).compact();
         return cookie(token, lifetime);
     }
@@ -57,14 +60,21 @@ public class JwtUtils {
                 .httpOnly(true).secure(secure).sameSite("Lax").build();
     }
 
-    public String getAuthenticatedEmail(HttpServletRequest request) {
+    public record Session(long userId, long generation) {}
+
+    public Session getSession(HttpServletRequest request) {
         Cookie cookie = WebUtils.getCookie(request, cookieName);
         if (cookie == null) {
             return null;
         }
         try {
-            return Jwts.parser().verifyWith(key).build().parseSignedClaims(cookie.getValue())
-                    .getPayload().getSubject();
+            var claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(cookie.getValue()).getPayload();
+            long id = Long.parseLong(claims.getSubject());
+            Long generation = claims.get("gen", Long.class);
+            if (id <= 0 || generation == null || generation < 0 || claims.getExpiration() == null) {
+                return null;
+            }
+            return new Session(id, generation);
         } catch (JwtException | IllegalArgumentException invalid) {
             return null;
         }

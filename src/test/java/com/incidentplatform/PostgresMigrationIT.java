@@ -3,6 +3,7 @@ package com.incidentplatform;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -31,6 +32,12 @@ class PostgresMigrationIT {
 
             var sql = new JdbcTemplate(dataSource);
             assertEquals(6, sql.queryForObject("SELECT count(*) FROM users", Integer.class));
+            assertEquals(6, sql.queryForObject(
+                    "SELECT count(*) FROM users WHERE account_state = 'ACTIVE' AND session_generation = 0", Integer.class));
+            assertThrows(DataIntegrityViolationException.class, () ->
+                    sql.update("UPDATE users SET account_state = 'UNKNOWN' WHERE id = 101"));
+            assertThrows(DataIntegrityViolationException.class, () ->
+                    sql.update("UPDATE users SET session_generation = -1 WHERE id = 101"));
             assertEquals(2, sql.queryForObject("SELECT count(*) FROM user_teams WHERE user_id = 102", Integer.class));
             assertEquals(0, sql.queryForObject("SELECT count(*) FROM user_teams WHERE user_id = 104", Integer.class));
             assertNull(sql.queryForObject("SELECT service_id FROM incidents WHERE id = 402", Long.class));
