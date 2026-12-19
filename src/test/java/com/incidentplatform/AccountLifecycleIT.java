@@ -43,7 +43,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 @ActiveProfiles("test")
 @DirtiesContext
 @Sql(statements = "TRUNCATE users, teams, services, sla_rules RESTART IDENTITY CASCADE")
-@Sql({"/fixtures/v1.sql", "/fixtures/sla-rules.sql"})
+@Sql({"/fixtures/current.sql", "/fixtures/sla-rules.sql"})
 class AccountLifecycleIT {
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final String COOKIE = "jwtCookie";
@@ -148,7 +148,7 @@ class AccountLifecycleIT {
                 .expectBody().jsonPath("$.code").isEqualTo("LAST_ACTIVE_ADMIN");
         demote(admin, 103).expectStatus().isEqualTo(409)
                 .expectBody().jsonPath("$.code").isEqualTo("LAST_ACTIVE_ADMIN");
-        sql.update("update users set role='ADMIN' where id=106");
+        sql.update("update users set platform_role='ADMIN' where id=106");
         deactivate(admin, 103).expectStatus().isEqualTo(409)
                 .expectBody().jsonPath("$.code").isEqualTo("SELF_DEACTIVATION");
         assertEquals(6, number("select count(*) from users where account_state='ACTIVE'"));
@@ -156,14 +156,38 @@ class AccountLifecycleIT {
     }
 
     @Test
-    void roleChangesTakeEffectOnTheNextRequestWithoutReplacingTheCookie() {
+    void platformGrantChangesAdminAccessWithoutGrantingIncidentAuthority() {
         var admin = login("operator");
-        var manager = login("orders");
-        manager.get().uri("/audit").exchange().expectStatus().isOk();
-        demote(admin, 106).expectStatus().isOk().expectBody().jsonPath("$.role").isEqualTo("VIEWER");
-        manager.get().uri("/audit").exchange().expectStatus().isForbidden();
-        manager.get().uri("/users/me").exchange().expectStatus().isOk()
-                .expectBody().jsonPath("$.role").isEqualTo("VIEWER");
+        var viewer = login("employee");
+        viewer.get().uri("/users?state=ALL").exchange().expectStatus().isForbidden();
+        admin.patch().uri("/users/101/role").contentType(APPLICATION_JSON)
+                .body(Map.of("role", "INCIDENT_MANAGER")).exchange().expectStatus().isEqualTo(410);
+        admin.patch().uri("/users/101/platform-role").contentType(APPLICATION_JSON)
+                .body(Map.of("platformRole", "ADMIN", "role", "ADMIN")).exchange().expectStatus().isBadRequest();
+        admin.patch().uri("/users/101/platform-role").contentType(APPLICATION_JSON)
+                .body(Map.of("platformRole", "ADMIN")).exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.role").isEqualTo("VIEWER").jsonPath("$.platformRole").isEqualTo("ADMIN");
+        viewer.get().uri("/users?state=ALL").exchange().expectStatus().isOk();
+        viewer.get().uri("/audit/incidents/401").exchange().expectStatus().isForbidden();
+        assign(viewer, 105).expectStatus().isForbidden();
+        demote(admin, 101).expectStatus().isOk();
+        viewer.get().uri("/users?state=ALL").exchange().expectStatus().isForbidden();
+        viewer.get().uri("/users/me").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.platformRole").isEqualTo("USER");
+        assertEquals(2, number("select count(*) from activity_logs where action='PLATFORM_ROLE_CHANGED' and actor_id=103"));
+    }
+
+    @Test
+    void staleLegacyAdminCannotAdministerOrKeepPrivilegedAccess() {
+        sql.update("update users set role='ADMIN' where id=101");
+        var viewer = login("employee");
+        deactivate(viewer, 102).expectStatus().isForbidden();
+        assign(viewer, 105).expectStatus().isForbidden();
+        demote(login("operator"), 103).expectStatus().isEqualTo(409);
+        sql.update("update users set platform_role='ADMIN' where id=106");
+        demote(login("orders"), 103).expectStatus().isOk().expectBody()
+                .jsonPath("$.role").isEqualTo("VIEWER");
+        assertEquals(1, number("select count(*) from users where id=103 and role='VIEWER'"));
     }
 
     @Test
@@ -256,7 +280,7 @@ class AccountLifecycleIT {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void concurrentAdminChangesKeepOneAdministrator(boolean demotion) throws Exception {
-        sql.update("update users set role='ADMIN' where id=106");
+        sql.update("update users set platform_role='ADMIN' where id=106");
         var first = login("operator");
         var second = login("orders");
         var start = new CyclicBarrier(2);
@@ -273,7 +297,7 @@ class AccountLifecycleIT {
             assertEquals(1, codes.stream().filter(code -> code == 200).count(), codes::toString);
             assertTrue(codes.stream().allMatch(code -> List.of(200, 401, 403, 409).contains(code)), codes::toString);
         }
-        assertEquals(1, number("select count(*) from users where role='ADMIN' and account_state='ACTIVE'"));
+        assertEquals(1, number("select count(*) from users where platform_role='ADMIN' and account_state='ACTIVE'"));
         assertEquals(1, number("select count(*) from activity_logs where entity_type='User'"));
     }
 
@@ -349,8 +373,8 @@ class AccountLifecycleIT {
     }
 
     private RestTestClient.ResponseSpec demote(RestTestClient admin, int target) {
-        return admin.patch().uri("/users/{id}/role", target).contentType(APPLICATION_JSON)
-                .body(Map.of("role", "VIEWER")).exchange();
+        return admin.patch().uri("/users/{id}/platform-role", target).contentType(APPLICATION_JSON)
+                .body(Map.of("platformRole", "USER")).exchange();
     }
 
     private RestTestClient.ResponseSpec signIn(String username) {

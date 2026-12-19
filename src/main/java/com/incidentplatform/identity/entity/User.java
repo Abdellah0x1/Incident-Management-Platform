@@ -1,6 +1,5 @@
 package com.incidentplatform.identity.entity;
 
-import com.incidentplatform.team.entity.Team;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
@@ -13,7 +12,6 @@ import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
-import java.util.Set;
 
 @Entity
 @Table(name = "users")
@@ -22,7 +20,7 @@ import java.util.Set;
 // A profile edit must not write back stale role or session fields.
 @DynamicUpdate
 @NoArgsConstructor
-@ToString(exclude = {"password", "teams"})
+@ToString(exclude = "password")
 public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -45,6 +43,19 @@ public class User {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
+    private PlatformRole platformRole = PlatformRole.USER;
+
+    public boolean isPlatformAdmin() {
+        return platformRole == PlatformRole.ADMIN;
+    }
+
+    // Ignore stale legacy admin rights after platform demotion.
+    public ROLE legacyAuthority() {
+        return role == ROLE.ADMIN && !isPlatformAdmin() ? ROLE.VIEWER : role;
+    }
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
     @Setter(AccessLevel.NONE)
     private AccountState accountState = AccountState.ACTIVE;
 
@@ -64,12 +75,6 @@ public class User {
     }
 
     private LocalDateTime createdAt;
-
-    @ManyToMany(fetch = FetchType.LAZY)
-    @JoinTable(name = "user_teams",
-            joinColumns = @JoinColumn(name = "user_id"),
-            inverseJoinColumns = @JoinColumn(name = "team_id"))
-    private Set<Team> teams;
 
     @PrePersist
     public void prePersist() {

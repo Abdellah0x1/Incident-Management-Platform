@@ -1,7 +1,10 @@
 package com.incidentplatform;
 
 import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.List;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,26 +16,48 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PostgresMigrationIT {
 
-    @Test
-    void populatedV1UpgradesWithoutLosingLegacyRows() {
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void populatedSchemasUpgradeWithoutLosingLegacyRows(int version) {
         try (var postgres = new PostgreSQLContainer("postgres:18.4-alpine")) {
             postgres.start();
             var dataSource = new DriverManagerDataSource(
                     postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-            var v1 = Flyway.configure().dataSource(dataSource).target("1").load();
-            assertEquals(1, v1.migrate().migrationsExecuted);
+            var previous = Flyway.configure().dataSource(dataSource).target(Integer.toString(version)).load();
+            assertEquals(version, previous.migrate().migrationsExecuted);
             new ResourceDatabasePopulator(new ClassPathResource("fixtures/v1.sql")).execute(dataSource);
 
-            // Keep this fixture at V1 as later PRs add migrations.
+            var sql = new JdbcTemplate(dataSource);
+            if (version == 2) {
+                sql.update("UPDATE users SET account_state='INACTIVE', session_generation=4 WHERE id=105");
+            }
+            var pairs = sql.queryForList("SELECT user_id, team_id FROM user_teams ORDER BY user_id, team_id");
+            assertEquals(5, pairs.size());
             var latest = Flyway.configure().dataSource(dataSource).load();
             latest.migrate();
             latest.validate();
             assertEquals(0, latest.info().pending().length);
             assertEquals(0, latest.migrate().migrationsExecuted);
 
-            var sql = new JdbcTemplate(dataSource);
-            assertEquals(6, sql.queryForObject("SELECT count(*) FROM users", Integer.class));
-            assertEquals(6, sql.queryForObject(
+            assertEquals(pairs, sql.queryForList("SELECT user_id, team_id FROM user_teams ORDER BY user_id, team_id"));
+            assertEquals(5, sql.queryForObject("SELECT count(*) FROM user_teams WHERE team_role='OBSERVER' "
+                    + "AND changed_at IS NOT NULL AND changed_by IS NULL", Integer.class));
+            assertEquals(List.of(103L), sql.queryForList("SELECT id FROM users WHERE platform_role='ADMIN'", Long.class));
+            assertEquals(5, sql.queryForObject("SELECT count(*) FROM users WHERE platform_role='USER'", Integer.class));
+            if (version == 2) {
+                assertEquals(1, sql.queryForObject("SELECT count(*) FROM users WHERE id=105 "
+                        + "AND account_state='INACTIVE' AND session_generation=4", Integer.class));
+            }
+            for (String command : List.of(
+                    "INSERT INTO user_teams(user_id,team_id,team_role) VALUES (102,201,'RESPONDER')",
+                    "INSERT INTO user_teams(user_id,team_id,team_role) VALUES (999,201,'OBSERVER')",
+                    "INSERT INTO user_teams(user_id,team_id,team_role) VALUES (102,999,'OBSERVER')",
+                    "INSERT INTO user_teams(user_id,team_id) VALUES (101,201)",
+                    "UPDATE user_teams SET team_role='ADMIN'",
+                    "UPDATE users SET platform_role='TEAM_LEAD'")) {
+                assertThrows(DataIntegrityViolationException.class, () -> sql.update(command));
+            }
+            assertEquals(version == 1 ? 6 : 5, sql.queryForObject(
                     "SELECT count(*) FROM users WHERE account_state = 'ACTIVE' AND session_generation = 0", Integer.class));
             assertThrows(DataIntegrityViolationException.class, () ->
                     sql.update("UPDATE users SET account_state = 'UNKNOWN' WHERE id = 101"));

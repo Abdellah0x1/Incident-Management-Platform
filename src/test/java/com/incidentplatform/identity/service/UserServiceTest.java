@@ -5,12 +5,14 @@ import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
-import com.incidentplatform.identity.entity.AccountState;
 import com.incidentplatform.identity.dto.response.UserResponse;
+import com.incidentplatform.identity.entity.AccountState;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.mapper.UserMapper;
 import com.incidentplatform.identity.repository.UserRepository;
+import com.incidentplatform.team.repository.TeamMembershipRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 class UserServiceTest {
 
@@ -41,6 +44,7 @@ class UserServiceTest {
         currentUser.setUsername("alice");
         currentUser.setEmail("alice@example.com");
         currentUser.setRole(ROLE.ADMIN);
+        currentUser.setPlatformRole(PlatformRole.ADMIN);
         currentUser.setCreatedAt(LocalDateTime.now());
         userStore.put(1L, currentUser);
 
@@ -57,14 +61,10 @@ class UserServiceTest {
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "findById" -> Optional.ofNullable(userStore.get(args[0]));
-                    case "findByAccountState" -> {
-                        var filtered = userStore.values().stream().filter(u -> u.getAccountState() == args[0]).toList();
-                        yield new PageImpl<>(filtered, (Pageable) args[1], filtered.size());
-                    }
-                    case "findAll" -> {
-                        Pageable pageable = (Pageable) args[0];
-                        List<User> all = userStore.values().stream().toList();
-                        yield new PageImpl<>(all, pageable, all.size());
+                    case "search" -> {
+                        var states = (List<?>) args[0];
+                        var filtered = userStore.values().stream().filter(u -> states.contains(u.getAccountState())).toList();
+                        yield new PageImpl<>(filtered, (Pageable) args[2], filtered.size());
                     }
                     case "existsByUsernameIgnoreCase" -> userStore.values().stream()
                             .anyMatch(u -> u.getUsername().equalsIgnoreCase((String) args[0]));
@@ -89,12 +89,12 @@ class UserServiceTest {
             }
         };
 
-        userService = new UserService(userRepository, new UserMapper(), authUtils);
+        userService = new UserService(userRepository, new UserMapper(), authUtils, mock(TeamMembershipRepository.class));
     }
 
     @Test
     void getCurrentUserProfileReturnsCurrentUser() {
-        UserResponse response = userService.getCurrentUserProfile();
+        UserResponse response = userService.getCurrentUserProfile().user();
         assertEquals(1L, response.id());
         assertEquals("alice", response.username());
         assertEquals("alice@example.com", response.email());
@@ -112,7 +112,7 @@ class UserServiceTest {
 
     @Test
     void getAllUsersReturnsPagedResponse() {
-        PageResponse<UserResponse> page = userService.getAllUsers("ACTIVE", PageRequest.of(0, 10));
+        PageResponse<UserResponse> page = userService.getAllUsers("ACTIVE", "", PageRequest.of(0, 10));
         assertEquals(2, page.totalElements());
         assertEquals(2, page.content().size());
     }
@@ -126,8 +126,8 @@ class UserServiceTest {
     void inactiveAccountsRemainAvailableForHistoryAndAdminReview() {
         userStore.get(2L).changeState(AccountState.INACTIVE);
         var page = PageRequest.of(0, 10);
-        assertEquals(1, userService.getAllUsers("ACTIVE", page).totalElements());
-        assertEquals(2, userService.getAllUsers("ALL", page).totalElements());
+        assertEquals(1, userService.getAllUsers("ACTIVE", "", page).totalElements());
+        assertEquals(2, userService.getAllUsers("ALL", "", page).totalElements());
         assertEquals(AccountState.INACTIVE, userService.getUser(2L).accountState());
     }
 

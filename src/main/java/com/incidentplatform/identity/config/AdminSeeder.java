@@ -1,6 +1,7 @@
 package com.incidentplatform.identity.config;
 
 import com.incidentplatform.identity.dto.requests.RegisterRequest;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
@@ -43,7 +44,7 @@ public class AdminSeeder implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         // Serialize first boot across replicas, including concurrent registration.
         sql.execute("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE");
-        if (users.existsByRole(ROLE.ADMIN)) {
+        if (users.existsByPlatformRole(PlatformRole.ADMIN)) {
             log.info("Administrator already exists, skipping bootstrap");
             return;
         }
@@ -64,7 +65,8 @@ public class AdminSeeder implements ApplicationRunner {
         admin.setUsername(username);
         admin.setEmail(email);
         admin.setPassword(encoder.encode(password));
-        admin.setRole(ROLE.ADMIN);
+        admin.setRole(ROLE.VIEWER);
+        admin.setPlatformRole(PlatformRole.ADMIN);
         users.save(admin);
         log.info("Created first administrator. Disable bootstrap and remove its credentials");
     }

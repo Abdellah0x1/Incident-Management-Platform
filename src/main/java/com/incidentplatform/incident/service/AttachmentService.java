@@ -78,7 +78,7 @@ public class AttachmentService {
         User currentUser = authUtils.getCurrentUser();
         boolean isUploader = attachment.getUploadedBy() != null
                 && attachment.getUploadedBy().getId().equals(currentUser.getId());
-        boolean isAdmin = currentUser.getRole() == ROLE.ADMIN;
+        boolean isAdmin = currentUser.legacyAuthority() == ROLE.ADMIN;
         if (!isUploader && !isAdmin) {
             throw new AccessDeniedException("You are not allowed to delete this attachment");
         }

@@ -22,6 +22,7 @@ public class AuditController {
     private final ActivityLogService activityLogService;
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN', 'PLATFORM_ADMIN')")
     public ResponseEntity<PageResponse<ActivityLogDTO>> getAllLogs(
             @PageableDefault(size = 20) Pageable pageable) {
         return ResponseEntity.ok(activityLogService.getAllLogs(pageable));

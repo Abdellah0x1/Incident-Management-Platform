@@ -1,14 +1,16 @@
 # Incident Management Platform
 
-A full-stack application for engineering teams handling service outages. Responders can see who owns an incident, how long they have to respond, and what changed during the investigation. Managers can track active incidents, missed deadlines, and average resolution time across services.
+A full-stack application that helps engineering teams coordinate service outages. Responders can see **who owns the incident, when a response is due, and what changed**. Managers can track active incidents, missed deadlines, and average resolution time across services.
 
 **Java 21 · Spring Boot 4 · PostgreSQL · React 19 · TypeScript · Docker**
 
-[Web client](https://github.com/Abdellah0x1/Incident-Management-frontend) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [Tests](#tests) · [Run locally](#run-locally)
+[Web client](https://github.com/Abdellah0x1/Incident-Management-frontend) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [93 backend tests](#tests) · [Run locally](#run-locally)
+
+This repository contains the Spring Boot API. Two examples worth exploring are [how a status change updates three parts of the system](#follow-a-status-change-through-the-code) and [how the API revokes access across devices without losing incident history](#account-lifecycle).
 
 ## What happens during an outage?
 
-Suppose customers start seeing timeouts at checkout. A responder opens a high-severity incident against the payment service and assigns it to an engineer. The platform sets two deadlines from the service-level agreement (SLA) rule for that severity. One tracks the first response and the other tracks resolution.
+Customers start seeing timeouts at checkout. A responder opens a high-severity incident for the payment service and assigns it to an engineer. The service-level agreement (SLA) rule for that severity sets deadlines for first response and resolution.
 
 | During the incident | What the platform does |
 | --- | --- |
@@ -21,7 +23,7 @@ The [workflow rules](src/main/java/com/incidentplatform/incident/entity/Incident
 
 ## Architecture
 
-The backend is a **modular monolith**. One Spring Boot application contains separate packages for incidents, identity, teams, services, SLA tracking, audit, notifications, and dashboard queries. This keeps deployment simple and lets related database writes share a transaction. The React client lives in a [separate repository](https://github.com/Abdellah0x1/Incident-Management-frontend).
+The backend is a **modular monolith**. One Spring Boot application groups code by business function. That keeps deployment simple and lets related database writes share a transaction. The trade-off is that a change to one module requires redeploying the entire API.
 
 ```mermaid
 flowchart TD
@@ -55,13 +57,13 @@ flowchart TD
 | **Synchronous domain events** | Each listener owns its part of the workflow. A failed listener can roll back the database transaction, which keeps records consistent but makes the request depend on every listener succeeding. |
 | **Separate file storage from incident records** | [AttachmentService](src/main/java/com/incidentplatform/incident/service/AttachmentService.java) stores metadata and the object key in PostgreSQL. [MinIO](src/main/java/com/incidentplatform/incident/storage/MinioFileStorageService.java) holds the file bytes. A database rollback cannot undo an object upload, so failures can leave an orphaned file. |
 | **Compute dashboard metrics in the database** | [DashboardService](src/main/java/com/incidentplatform/dashboard/service/DashboardService.java) combines grouped counts and averages. The browser receives a compact summary, while each refresh incurs database work. |
-| **Serialize changes to administrator access** | Two administrators could each see two active admins and disable one another. A [PostgreSQL transaction lock](src/main/java/com/incidentplatform/identity/service/AccountLifecycleService.java) makes the second request wait and recheck authority. This trades some write concurrency for a guarantee that an active administrator remains. |
+| **Protect the last administrator** | If the last two admins try to disable one another, a [PostgreSQL transaction lock](src/main/java/com/incidentplatform/identity/service/AccountLifecycleService.java) makes the second request wait and recheck authority. This serializes account changes but keeps an administrator active. |
 
 ### Account lifecycle
 
 When an engineer leaves, an administrator can deactivate the account and review its outstanding assignments. Past comments, incident ownership, and audit entries still identify the original contributor.
 
-The backend issues a signed JWT in an HttpOnly cookie. The token contains a user ID and a session version. Deactivation increments the stored version. On the next authenticated request, the [session check](src/main/java/com/incidentplatform/common/security/UserDetailsServiceImpl.java) compares both versions and checks the account state. Reactivation requires a new login on every device. The cost is a database lookup per authenticated request.
+Each signed JWT carries a user ID and a session version in an HttpOnly cookie. Deactivation increments the version in PostgreSQL. The [next request](src/main/java/com/incidentplatform/common/security/UserDetailsServiceImpl.java) fails because the versions differ. Even after reactivation, every device needs a fresh login. This costs one database lookup to validate each session.
 
 [Account management API and upgrade guide](docs/operations.md#account-lifecycle-and-the-v2-upgrade)
 

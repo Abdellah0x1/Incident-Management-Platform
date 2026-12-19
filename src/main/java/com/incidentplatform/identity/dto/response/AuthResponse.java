@@ -1,6 +1,7 @@
 package com.incidentplatform.identity.dto.response;
 
 
+import com.incidentplatform.identity.entity.PlatformRole;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -11,4 +12,5 @@ public class AuthResponse {
     private String username;
     private String email;
     private String role;
+    private PlatformRole platformRole;
 }

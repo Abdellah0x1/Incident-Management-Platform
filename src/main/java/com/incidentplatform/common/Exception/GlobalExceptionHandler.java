@@ -3,6 +3,7 @@ package com.incidentplatform.common.Exception;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -71,6 +72,11 @@ public class GlobalExceptionHandler {
 
     }
 
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<?> handleInvalidBody() {
+        return errorResponse(HttpStatus.BAD_REQUEST, "Invalid request body");
+    }
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<?> handleApiException(ApiException ex){
