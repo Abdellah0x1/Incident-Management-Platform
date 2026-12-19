@@ -1,6 +1,6 @@
 package com.incidentplatform.identity.config;
 
-import com.incidentplatform.identity.entity.ROLE;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -43,10 +43,10 @@ class AdminSeederTest {
 
     @Test
     void anExistingAdminRegardlessOfStatePreventsRebootstrap() {
-        when(users.existsByRole(ROLE.ADMIN)).thenReturn(true);
+        when(users.existsByPlatformRole(PlatformRole.ADMIN)).thenReturn(true);
         context.withPropertyValues("app.bootstrap.enabled=true").run(app -> {
             app.getBean(AdminSeeder.class).run(null);
-            verify(users).existsByRole(ROLE.ADMIN);
+            verify(users).existsByPlatformRole(PlatformRole.ADMIN);
             verifyNoMoreInteractions(users);
         });
     }

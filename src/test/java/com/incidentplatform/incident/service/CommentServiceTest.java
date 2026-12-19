@@ -3,6 +3,7 @@ package com.incidentplatform.incident.service;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.dto.request.CreateCommentRequest;
@@ -153,6 +154,7 @@ class CommentServiceTest {
                 () -> commentService.deleteComment(10L, created.id()));
 
         otherUser.setRole(ROLE.ADMIN);
+        otherUser.setPlatformRole(PlatformRole.ADMIN);
         commentService.deleteComment(10L, created.id());
         assertTrue(commentStore.isEmpty());
     }

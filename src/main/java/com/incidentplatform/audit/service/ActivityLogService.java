@@ -11,6 +11,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+
 @Service
 @RequiredArgsConstructor
 public class ActivityLogService {
@@ -21,10 +23,17 @@ public class ActivityLogService {
 
     @Transactional(readOnly = true)
     public PageResponse<ActivityLogDTO> getAllLogs(Pageable pageable) {
-        var logs = auth.getCurrentUser().getRole() == ROLE.ADMIN
-                ? activityLogRepository.findAllByOrderByTimestampDesc(pageable)
-                : activityLogRepository.findByEntityTypeOrderByTimestampDesc("Incident", pageable);
-        return PageResponse.from(logs.map(mapper::toDTO));
+        var actor = auth.getCurrentUser();
+        var types = new ArrayList<String>();
+        if (actor.isPlatformAdmin()) {
+            types.add("User");
+            types.add("TeamMembership");
+        }
+        if (actor.legacyAuthority() == ROLE.ADMIN || actor.legacyAuthority() == ROLE.INCIDENT_MANAGER) {
+            types.add("Incident");
+        }
+        return PageResponse.from(activityLogRepository.findByEntityTypeInOrderByTimestampDesc(types, pageable)
+                .map(mapper::toDTO));
     }
 
     @Transactional(readOnly = true)

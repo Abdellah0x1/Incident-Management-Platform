@@ -12,7 +12,8 @@ public class UserMapper {
                 user.getId(),
                 user.getUsername(),
                 user.getEmail(),
-                user.getRole(),
+                user.legacyAuthority(),
+                user.getPlatformRole(),
                 user.getAccountState(),
                 user.getCreatedAt()
         );

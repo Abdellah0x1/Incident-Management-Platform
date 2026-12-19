@@ -28,7 +28,8 @@ public final class UserDetailsImpl implements UserDetails {
         password = user.getPassword();
         sessionGeneration = user.getSessionGeneration();
         enabled = user.isActive();
-        authorities = List.of(new SimpleGrantedAuthority(user.getRole().name()));
+        authorities = List.of(new SimpleGrantedAuthority(user.legacyAuthority().name()),
+                new SimpleGrantedAuthority("PLATFORM_" + user.getPlatformRole().name()));
     }
 
     public static UserDetailsImpl build(User user) {

@@ -43,7 +43,7 @@ public class AuthService {
         ResponseCookie cookie = jwtUtils.getJwtCookie(user);
         response.setHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
-        return new AuthResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name());
+        return new AuthResponse(user.getId(), user.getUsername(), user.getEmail(), user.legacyAuthority().name(), user.getPlatformRole());
     }
 
 
@@ -58,7 +58,7 @@ public class AuthService {
         ResponseCookie cookie = jwtUtils.getJwtCookie(user);
         response.setHeader(HttpHeaders.SET_COOKIE, cookie.toString());
 
-        return new AuthResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name());
+        return new AuthResponse(user.getId(), user.getUsername(), user.getEmail(), user.legacyAuthority().name(), user.getPlatformRole());
     }
 
 

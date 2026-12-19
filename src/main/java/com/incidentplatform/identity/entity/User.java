@@ -45,6 +45,19 @@ public class User {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
+    private PlatformRole platformRole = PlatformRole.USER;
+
+    public boolean isPlatformAdmin() {
+        return platformRole == PlatformRole.ADMIN;
+    }
+
+    // Ignore stale legacy admin rights after platform demotion.
+    public ROLE legacyAuthority() {
+        return role == ROLE.ADMIN && !isPlatformAdmin() ? ROLE.VIEWER : role;
+    }
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
     @Setter(AccessLevel.NONE)
     private AccountState accountState = AccountState.ACTIVE;
 

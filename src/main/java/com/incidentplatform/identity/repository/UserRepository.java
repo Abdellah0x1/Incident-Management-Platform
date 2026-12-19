@@ -1,7 +1,7 @@
 package com.incidentplatform.identity.repository;
 
 import com.incidentplatform.identity.entity.AccountState;
-import com.incidentplatform.identity.entity.ROLE;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.User;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -21,9 +21,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmailIgnoreCase(String email);
 
-    boolean existsByRole(ROLE role);
+    boolean existsByPlatformRole(PlatformRole role);
 
-    long countByRoleAndAccountState(ROLE role, AccountState state);
+    long countByPlatformRoleAndAccountState(PlatformRole role, AccountState state);
 
     Page<User> findByAccountState(AccountState state, Pageable pageable);
 

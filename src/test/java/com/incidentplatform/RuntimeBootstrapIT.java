@@ -69,7 +69,8 @@ class RuntimeBootstrapIT {
                 assertEquals(0, sql.queryForObject("select count(*) from sla_rules", Integer.class));
                 var client = client(app);
                 client.get().uri("/api/users/me").cookie("jwtCookie", token).exchange().expectStatus().isOk()
-                        .expectBody().jsonPath("$.username").isEqualTo("first").jsonPath("$.role").isEqualTo("ADMIN");
+                        .expectBody().jsonPath("$.username").isEqualTo("first").jsonPath("$.platformRole").isEqualTo("ADMIN")
+                        .jsonPath("$.role").isEqualTo("VIEWER");
                 client.post().uri("/api/auth/login").contentType(APPLICATION_JSON)
                         .body(Map.of("email", "first@example.test", "password", password))
                         .exchange().expectStatus().isOk();

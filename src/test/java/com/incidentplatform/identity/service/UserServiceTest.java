@@ -7,6 +7,7 @@ import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
 import com.incidentplatform.identity.entity.AccountState;
 import com.incidentplatform.identity.dto.response.UserResponse;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.mapper.UserMapper;
@@ -41,6 +42,7 @@ class UserServiceTest {
         currentUser.setUsername("alice");
         currentUser.setEmail("alice@example.com");
         currentUser.setRole(ROLE.ADMIN);
+        currentUser.setPlatformRole(PlatformRole.ADMIN);
         currentUser.setCreatedAt(LocalDateTime.now());
         userStore.put(1L, currentUser);
 

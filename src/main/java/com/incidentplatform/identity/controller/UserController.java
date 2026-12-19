@@ -2,7 +2,7 @@ package com.incidentplatform.identity.controller;
 
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
-import com.incidentplatform.identity.dto.requests.UpdateUserRoleRequest;
+import com.incidentplatform.identity.dto.requests.UpdatePlatformRoleRequest;
 import com.incidentplatform.identity.dto.response.AccountStateResponse;
 import com.incidentplatform.identity.dto.response.UserResponse;
 import com.incidentplatform.identity.entity.AccountState;
@@ -51,10 +51,18 @@ public class UserController {
     }
 
     @PatchMapping("/{id}/role")
-    public ResponseEntity<UserResponse> updateUserRole(
+    @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
+    public ResponseEntity<?> retiredRole(@PathVariable Long id) {
+        return ResponseEntity.status(HttpStatus.GONE).body(Map.of(
+                "status", 410, "error", "Gone", "code", "LEGACY_ROLE_RETIRED",
+                "message", "Use PATCH /api/users/" + id + "/platform-role or update a team membership"));
+    }
+
+    @PatchMapping("/{id}/platform-role")
+    public ResponseEntity<UserResponse> updatePlatformRole(
             @PathVariable Long id,
-            @Valid @RequestBody UpdateUserRoleRequest request) {
-        return ResponseEntity.ok(lifecycle.updateRole(id, request.role()));
+            @Valid @RequestBody UpdatePlatformRoleRequest request) {
+        return ResponseEntity.ok(lifecycle.updatePlatformRole(id, request.platformRole()));
     }
 
     @PostMapping("/{id}/deactivate")
@@ -74,7 +82,7 @@ public class UserController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
     public ResponseEntity<?> retiredDelete(@PathVariable Long id) {
         return ResponseEntity.status(HttpStatus.GONE).body(Map.of(
                 "status", 410, "error", "Gone", "code", "USER_DELETE_RETIRED",

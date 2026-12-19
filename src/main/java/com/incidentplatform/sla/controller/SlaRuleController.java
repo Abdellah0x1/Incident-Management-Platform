@@ -30,13 +30,13 @@ public class SlaRuleController {
     }
 
     @PutMapping
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
     public ResponseEntity<SlaRuleResponse> upsertRule(@Valid @RequestBody SlaRuleRequest request) {
         return ResponseEntity.ok(slaRuleService.upsertRule(request));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
     public ResponseEntity<Void> deleteRule(@PathVariable Long id) {
         slaRuleService.deleteRule(id);
         return ResponseEntity.noContent().build();

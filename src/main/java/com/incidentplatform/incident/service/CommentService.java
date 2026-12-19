@@ -62,7 +62,7 @@ public class CommentService {
 
         User currentUser = authUtils.getCurrentUser();
         boolean isAuthor = comment.getAuthor() != null && comment.getAuthor().getId().equals(currentUser.getId());
-        boolean isAdmin = currentUser.getRole() == ROLE.ADMIN;
+        boolean isAdmin = currentUser.legacyAuthority() == ROLE.ADMIN;
         if (!isAuthor && !isAdmin) {
             throw new AccessDeniedException("You are not allowed to delete this comment");
         }

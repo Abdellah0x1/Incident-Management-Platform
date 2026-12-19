@@ -3,6 +3,7 @@ package com.incidentplatform.incident.service;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.dto.response.AttachmentResponse;
@@ -189,6 +190,7 @@ class AttachmentServiceTest {
                 () -> attachmentService.deleteAttachment(10L, uploaded.id()));
 
         otherUser.setRole(ROLE.ADMIN);
+        otherUser.setPlatformRole(PlatformRole.ADMIN);
         attachmentService.deleteAttachment(10L, uploaded.id());
         assertTrue(attachmentStore.isEmpty());
         assertTrue(objectStore.isEmpty());

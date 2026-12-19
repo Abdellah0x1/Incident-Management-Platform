@@ -9,6 +9,7 @@ import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.dto.response.AccountStateResponse;
 import com.incidentplatform.identity.dto.response.UserResponse;
 import com.incidentplatform.identity.entity.AccountState;
+import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.mapper.UserMapper;
@@ -28,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 @Service
-@PreAuthorize("hasAuthority('ADMIN')")
+@PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
 @RequiredArgsConstructor
 public class AccountLifecycleService {
 
@@ -64,16 +65,19 @@ public class AccountLifecycleService {
     }
 
     @Transactional
-    public UserResponse updateRole(Long id, ROLE role) {
+    public UserResponse updatePlatformRole(Long id, PlatformRole role) {
         User actor = lockAndCheckAdmin();
         User target = lockTarget(id);
         if (!target.isActive()) {
             throw new ConflictException("INACTIVE_ACCOUNT", "Reactivate this account before changing its role");
         }
-        if (target.getRole() != role) {
+        if (target.getPlatformRole() != role) {
             protectLastAdmin(target);
-            record(actor, id, "USER_ROLE_CHANGED", target.getRole().name(), role.name());
-            target.setRole(role);
+            record(actor, id, "PLATFORM_ROLE_CHANGED", target.getPlatformRole().name(), role.name());
+            target.setPlatformRole(role);
+            if (role == PlatformRole.USER && target.getRole() == ROLE.ADMIN) {
+                target.setRole(ROLE.VIEWER);
+            }
         }
         return mapper.toResponse(target);
     }
@@ -91,7 +95,7 @@ public class AccountLifecycleService {
         // One transaction-scoped key for changes to the active administrator set across replicas.
         sql.execute("select pg_advisory_xact_lock(41004, 1)");
         User actor = auth.getCurrentUser();
-        if (actor.getRole() != ROLE.ADMIN) {
+        if (!actor.isPlatformAdmin()) {
             throw new AccessDeniedException("Administrator required");
         }
         return actor;
@@ -103,7 +107,7 @@ public class AccountLifecycleService {
     }
 
     private void protectLastAdmin(User target) {
-        if (target.getRole() == ROLE.ADMIN && users.countByRoleAndAccountState(ROLE.ADMIN, AccountState.ACTIVE) <= 1) {
+        if (target.isPlatformAdmin() && users.countByPlatformRoleAndAccountState(PlatformRole.ADMIN, AccountState.ACTIVE) <= 1) {
             throw new ConflictException("LAST_ACTIVE_ADMIN", "At least one administrator must remain active");
         }
     }

@@ -64,7 +64,7 @@ public class SecurityConfig {
                                         "/actuator/health",
                                         "/actuator/info"
                                 ).permitAll()
-                                .requestMatchers("/actuator/**").hasAuthority("ADMIN")
+                                .requestMatchers("/actuator/**").hasAuthority("PLATFORM_ADMIN")
                                 .anyRequest().authenticated());
         http.addFilterBefore(jwtAuthFilter,UsernamePasswordAuthenticationFilter.class);
         http.exceptionHandling(exception -> exception.authenticationEntryPoint(authEntryPoint).accessDeniedHandler(accessDeniedHandler));

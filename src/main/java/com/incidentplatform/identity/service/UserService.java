@@ -7,7 +7,6 @@ import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
 import com.incidentplatform.identity.dto.response.UserResponse;
 import com.incidentplatform.identity.entity.AccountState;
-import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.mapper.UserMapper;
 import com.incidentplatform.identity.repository.UserRepository;
@@ -47,7 +46,7 @@ public class UserService {
             return PageResponse.from(userRepository.findByAccountState(AccountState.ACTIVE, pageable)
                     .map(userMapper::toResponse));
         }
-        if (authUtils.getCurrentUser().getRole() != ROLE.ADMIN) {
+        if (!authUtils.getCurrentUser().isPlatformAdmin()) {
             throw new AccessDeniedException("Administrator required");
         }
         var users = switch (state) {
