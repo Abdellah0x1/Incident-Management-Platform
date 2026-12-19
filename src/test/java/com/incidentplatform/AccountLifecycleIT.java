@@ -43,7 +43,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 @ActiveProfiles("test")
 @DirtiesContext
 @Sql(statements = "TRUNCATE users, teams, services, sla_rules RESTART IDENTITY CASCADE")
-@Sql({"/fixtures/v1.sql", "/fixtures/sla-rules.sql"})
+@Sql({"/fixtures/current.sql", "/fixtures/sla-rules.sql"})
 class AccountLifecycleIT {
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final String COOKIE = "jwtCookie";

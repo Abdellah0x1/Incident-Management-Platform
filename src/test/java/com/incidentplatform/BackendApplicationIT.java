@@ -46,7 +46,7 @@ import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
-@Sql(scripts = {"/fixtures/v1.sql", "/fixtures/sla-rules.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(scripts = {"/fixtures/current.sql", "/fixtures/sla-rules.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class BackendApplicationIT {
 
     private static final String PASSWORD = "fixture-login-only";
