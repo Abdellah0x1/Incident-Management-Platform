@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -25,9 +26,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     long countByPlatformRoleAndAccountState(PlatformRole role, AccountState state);
 
-    Page<User> findByAccountState(AccountState state, Pageable pageable);
+    @Query("""
+            select u from User u where u.accountState in :states and
+              (locate(lower(:q), lower(u.username)) > 0 or locate(lower(:q), lower(u.email)) > 0)
+            """)
+    Page<User> search(List<AccountState> states, String q, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     Optional<User> findForUpdate(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id in (:actorId, :targetId) order by u.id")
+    List<User> lockParticipants(Long actorId, Long targetId);
 }

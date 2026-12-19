@@ -1,6 +1,5 @@
 package com.incidentplatform.team.entity;
 
-import com.incidentplatform.identity.entity.User;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -10,7 +9,6 @@ import lombok.ToString;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
-import java.util.Set;
 
 @Entity
 @Table(name = "teams")
@@ -18,7 +16,7 @@ import java.util.Set;
 @Setter
 @AllArgsConstructor
 @NoArgsConstructor
-@ToString(exclude = {"members"})
+@ToString
 public class Team {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -30,9 +28,6 @@ public class Team {
     private String description;
 
     private LocalDateTime createdAt;
-
-    @ManyToMany(mappedBy = "teams", fetch = FetchType.LAZY)
-    private Set<User> members;
 
     @PrePersist
     public void prePersist() {

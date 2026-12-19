@@ -1,30 +1,30 @@
 package com.incidentplatform.team.service;
 
 import com.incidentplatform.common.Exception.ApiException;
+import com.incidentplatform.common.Exception.ConflictException;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
-import com.incidentplatform.identity.entity.User;
-import com.incidentplatform.identity.repository.UserRepository;
 import com.incidentplatform.team.dto.request.CreateTeamRequest;
 import com.incidentplatform.team.dto.request.UpdateTeamRequest;
 import com.incidentplatform.team.dto.response.TeamResponse;
 import com.incidentplatform.team.dto.response.TeamSummaryResponse;
 import com.incidentplatform.team.entity.Team;
 import com.incidentplatform.team.mapper.TeamMapper;
+import com.incidentplatform.team.repository.TeamMembershipRepository;
 import com.incidentplatform.team.repository.TeamRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashSet;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class TeamService {
 
     private final TeamRepository teamRepository;
-    private final UserRepository userRepository;
+    private final TeamMembershipRepository memberships;
     private final TeamMapper mapper;
 
     @Transactional
@@ -36,19 +36,18 @@ public class TeamService {
         Team team = new Team();
         team.setName(request.name());
         team.setDescription(request.description());
-        team.setMembers(new HashSet<>());
 
-        return mapper.toResponse(teamRepository.save(team));
+        return mapper.toResponse(teamRepository.save(team), List.of());
     }
 
     @Transactional(readOnly = true)
     public TeamResponse getTeam(Long teamId) {
-        return mapper.toResponse(findTeamOrThrow(teamId));
+        return details(findTeamOrThrow(teamId));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<TeamSummaryResponse> getAllTeams(Pageable pageable) {
-        return PageResponse.from(teamRepository.findAll(pageable).map(mapper::toSummary));
+        return PageResponse.from(teamRepository.summaries(pageable));
     }
 
     @Transactional
@@ -66,65 +65,25 @@ public class TeamService {
             team.setDescription(request.description());
         }
 
-        return mapper.toResponse(teamRepository.save(team));
+        return details(team);
     }
 
     @Transactional
     public void deleteTeam(Long teamId) {
-        Team team = findTeamOrThrow(teamId);
-        if (team.getMembers() != null) {
-            for (User member : new HashSet<>(team.getMembers())) {
-                if (member.getTeams() != null) {
-                    member.getTeams().remove(team);
-                    userRepository.save(member);
-                }
-            }
+        Team team = teamRepository.findForUpdate(teamId)
+                .orElseThrow(() -> new ResourceNotFoundException("Team", "id", teamId));
+        if (memberships.existsByTeam_Id(teamId)) {
+            throw new ConflictException("TEAM_HAS_MEMBERS", "Remove all members before deleting the team");
         }
         teamRepository.delete(team);
     }
 
-    @Transactional
-    public TeamResponse addMember(Long teamId, Long userId) {
-        Team team = findTeamOrThrow(teamId);
-        User user = findUserOrThrow(userId);
-
-        if (user.getTeams() == null) {
-            user.setTeams(new HashSet<>());
-        }
-        user.getTeams().add(team);
-        userRepository.save(user);
-
-        if (team.getMembers() == null) {
-            team.setMembers(new HashSet<>());
-        }
-        team.getMembers().add(user);
-
-        return mapper.toResponse(team);
-    }
-
-    @Transactional
-    public TeamResponse removeMember(Long teamId, Long userId) {
-        Team team = findTeamOrThrow(teamId);
-        User user = findUserOrThrow(userId);
-
-        if (user.getTeams() != null) {
-            user.getTeams().remove(team);
-            userRepository.save(user);
-        }
-        if (team.getMembers() != null) {
-            team.getMembers().remove(user);
-        }
-
-        return mapper.toResponse(team);
+    private TeamResponse details(Team team) {
+        return mapper.toResponse(team, memberships.roster(team.getId(), "", Pageable.unpaged()).getContent());
     }
 
     private Team findTeamOrThrow(Long teamId) {
         return teamRepository.findById(teamId)
                 .orElseThrow(() -> new ResourceNotFoundException("Team", "id", teamId));
-    }
-
-    private User findUserOrThrow(Long userId) {
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
     }
 }

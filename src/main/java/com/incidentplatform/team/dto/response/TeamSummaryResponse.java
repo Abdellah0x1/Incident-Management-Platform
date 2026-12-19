@@ -6,7 +6,7 @@ public record TeamSummaryResponse(
         Long id,
         String name,
         String description,
-        int memberCount,
+        long memberCount,
         LocalDateTime createdAt
 ) {
 }

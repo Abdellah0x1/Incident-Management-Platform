@@ -1,9 +1,10 @@
 package com.incidentplatform.identity.controller;
 
 import com.incidentplatform.common.dto.PageResponse;
-import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
 import com.incidentplatform.identity.dto.requests.UpdatePlatformRoleRequest;
+import com.incidentplatform.identity.dto.requests.UpdateProfileRequest;
 import com.incidentplatform.identity.dto.response.AccountStateResponse;
+import com.incidentplatform.identity.dto.response.CurrentUserResponse;
 import com.incidentplatform.identity.dto.response.UserResponse;
 import com.incidentplatform.identity.entity.AccountState;
 import com.incidentplatform.identity.service.AccountLifecycleService;
@@ -29,7 +30,7 @@ public class UserController {
     private final AccountLifecycleService lifecycle;
 
     @GetMapping("/me")
-    public ResponseEntity<UserResponse> getCurrentUser() {
+    public ResponseEntity<CurrentUserResponse> getCurrentUser() {
         return ResponseEntity.ok(userService.getCurrentUserProfile());
     }
 
@@ -41,8 +42,9 @@ public class UserController {
     @GetMapping
     public ResponseEntity<PageResponse<UserResponse>> getAllUsers(
             @RequestParam(defaultValue = "ACTIVE") String state,
+            @RequestParam(defaultValue = "") String q,
             @PageableDefault(size = 20, sort = "username") Pageable pageable) {
-        return ResponseEntity.ok(userService.getAllUsers(state, pageable));
+        return ResponseEntity.ok(userService.getAllUsers(state, q, pageable));
     }
 
     @GetMapping("/{id}")
