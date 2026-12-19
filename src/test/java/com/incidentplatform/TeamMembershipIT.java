@@ -236,6 +236,36 @@ class TeamMembershipIT {
         assertEquals(1, number("select count(*) from user_teams where team_id=204"));
     }
 
+    @Test
+    void onlyPlatformAdminsCanReviewOrExportAndPagingUsesTheSameOrder() {
+        var lead = login("dual");
+        String path = "/admin/membership-review";
+        lead.get().uri(path).exchange().expectStatus().isForbidden();
+        lead.get().uri(path + "/export").exchange().expectStatus().isForbidden();
+
+        sql.update("update users set role='INCIDENT_MANAGER' where id=104");
+        sql.update("update user_teams set changed_by=null where user_id=101");
+        var admin = login("operator");
+        admin.post().uri("/users/102/deactivate").exchange().expectStatus().isOk();
+        admin.get().uri(path + "?size=2&page=1").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(6)
+                .jsonPath("$.content[0].reason").isEqualTo("MANAGER_WITHOUT_TEAM")
+                .jsonPath("$.content[0].userId").isEqualTo(104)
+                .jsonPath("$.content[1].reason").isEqualTo("MIGRATED_OBSERVER")
+                .jsonPath("$.content[1].teamId").isEqualTo(202);
+        admin.get().uri(path + "/export").exchange().expectStatus().isOk().expectBody(String.class)
+                .isEqualTo("""
+                        userId,accountState,legacyRole,platformRole,teamId,teamRole,reason
+                        102,INACTIVE,INCIDENT_MANAGER,USER,201,TEAM_LEAD,INACTIVE_MEMBERSHIP
+                        102,INACTIVE,INCIDENT_MANAGER,USER,202,OBSERVER,INACTIVE_MEMBERSHIP
+                        104,ACTIVE,INCIDENT_MANAGER,USER,,,MANAGER_WITHOUT_TEAM
+                        101,ACTIVE,VIEWER,USER,202,OBSERVER,MIGRATED_OBSERVER
+                        ,,,,201,,NO_ACTIVE_LEAD
+                        ,,,,203,,NO_ACTIVE_LEAD
+                        """.replace("\n", "\r\n"));
+        assertEquals(0, events());
+    }
+
     private RestTestClient.ResponseSpec set(RestTestClient actor, int team, int user, String role) {
         return actor.put().uri("/teams/{team}/members/{user}", team, user)
                 .contentType(APPLICATION_JSON).body(Map.of("teamRole", role)).exchange();
