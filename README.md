@@ -1,156 +1,102 @@
-# Incident Management Platform backend
+# Incident Management Platform
 
-## Local development
+A full-stack application for engineering teams handling service outages. Responders can see who owns an incident, how long they have to respond, and what changed during the investigation. Managers can track active incidents, missed deadlines, and average resolution time across services.
 
-The checked-in Compose stack is for development. Its ports bind to loopback.
-Spring Boot does not automatically start Compose.
+**Java 21 · Spring Boot 4 · PostgreSQL · React 19 · TypeScript · Docker**
 
-Compose builds MinIO locally from the [pinned upstream source release](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
-using [docker/minio/Dockerfile](docker/minio/Dockerfile). The first build
-downloads Go modules and can take several minutes. Docker caches the image
-for subsequent starts. To troubleshoot the services independently, run
-`docker compose pull postgres` and `docker compose build minio`. The storage
-health check uses the MinIO readiness endpoint on port 9000.
+[Web client](https://github.com/Abdellah0x1/Incident-Management-frontend) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [Tests](#tests) · [Run locally](#run-locally)
 
-1. If you have no local `.env`, copy [the example](.env.example) to `.env`.
-   Set the database name, user and password, MinIO root credentials, a new
-   JWT signing key and a lifetime in milliseconds. Keep the file private.
-2. For an empty database, follow the first-admin instructions below before
-   starting the backend. Run `docker compose config --quiet` to check the
-   configuration without printing secrets, then `docker compose up --build -d`.
-3. Check `http://localhost:8080/actuator/health`. The dev profile allows
-   the UI on localhost ports 5173 and 3000. It creates four example SLA rules
-   only when the rules table is empty.
+## What happens during an outage?
 
-To run the application from your IDE, start only `postgres` and `minio`
-in Compose. Set `SPRING_PROFILES_ACTIVE=dev` and supply the same environment
-variables to the process. The IDE run uses PostgreSQL on localhost port
-54321 and MinIO on port 9000. Spring does not read the Compose `.env` file.
+Suppose customers start seeing timeouts at checkout. A responder opens a high-severity incident against the payment service and assigns it to an engineer. The platform sets two deadlines from the service-level agreement (SLA) rule for that severity. One tracks the first response and the other tracks resolution.
 
-## First administrator
-
-Startup creates no administrator by default. Before exposing a new instance
-to users, run one backend instance with these temporary settings supplied
-through the deployment environment or the local Compose `.env`.
-
-| Variable | Value |
+| During the incident | What the platform does |
 | --- | --- |
-| `APP_BOOTSTRAP_ENABLED` | `true` for the initial run |
-| `APP_BOOTSTRAP_USERNAME` | A unique username of 3–50 characters |
-| `APP_BOOTSTRAP_EMAIL` | An unused email address |
-| `APP_BOOTSTRAP_PASSWORD` | A new random password, at least 8 characters and at most 72 UTF-8 bytes |
+| The engineer acknowledges the incident. | Records the response time, updates SLA tracking, and adds an entry to the activity history. |
+| The team investigates. | Keeps comments and supporting files with the incident. A scheduled check evaluates SLA warnings and breaches every minute. |
+| A fix goes live. | Records resolution. If the symptoms return, the team can reopen the incident before closing it. |
+| A manager reviews the response. | Shows incident counts by severity and status, service health, SLA alerts, and average resolution time. |
 
-Verify login and the `ADMIN` role at `GET /api/users/me`. Remove all four
-settings and restart the backend. For Compose use
-`docker compose up -d --force-recreate backend`. Repeated bootstrap skips
-an existing administrator. A username or email collision fails startup
-without promoting an existing user. Bootstrap cannot reset a password.
-Leaving it enabled could recreate an administrator after the last one is removed.
+The [workflow rules](src/main/java/com/incidentplatform/incident/entity/IncidentStatus.java) distinguish **resolved** from **closed**. A resolved incident can reopen. A closed incident is final. The API rejects an invalid transition such as moving directly from open to resolved with HTTP 409.
 
-## Production
+## Architecture
 
-Use the packaged application with `SPRING_PROFILES_ACTIVE=prod` (also the
-default when no profile is selected). Supply these settings from the
-deployment environment. Do not use the development Compose stack in production.
+The backend is a **modular monolith**. One Spring Boot application contains separate packages for incidents, identity, teams, services, SLA tracking, audit, notifications, and dashboard queries. This keeps deployment simple and lets related database writes share a transaction. The React client lives in a [separate repository](https://github.com/Abdellah0x1/Incident-Management-frontend).
 
-| Variable | Required configuration |
-| --- | --- |
-| `DATABASE_URL`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | PostgreSQL JDBC URL and application credentials |
-| `JWT_SECRET`, `JWT_EXPIRATION_MS` | Base64URL encoding of at least 32 random bytes and a lifetime of at least 1000 ms |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated HTTPS origins such as `https://app.example.test`, without paths, wildcards or trailing slashes |
-| `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Storage endpoint and application credentials. Override `MINIO_BUCKET` if needed. |
-
-Serve the UI and API over HTTPS on the same site. The production cookie
-uses Secure, HttpOnly, SameSite=Lax and path `/api`. Login and logout
-use the same cookie scope. Changing the signing key invalidates existing
-sessions. Keep it stable across replicas and routine restarts.
-
-Flyway expects an empty schema or an existing migration history. Verify
-legacy databases before upgrading. Production does not seed development
-rules. Before accepting incidents, use an administrator to configure
-`PUT /api/sla-rules` for LOW, MEDIUM, HIGH and CRITICAL with the approved
-response minutes, resolution minutes and warning percentage. Confirm
-all four via `GET /api/sla-rules`. Missing rules currently roll back creation.
-
-### Existing development installations
-
-Earlier revisions tracked environment values and included a default admin
-password. Removing a file from Git does not erase those revisions. Replace
-any reused values. For a local signing key, PowerShell 7 can generate a
-value without printing it to the terminal.
-
-```powershell
-$key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).TrimEnd('=').Replace('+','-').Replace('/','_')
+```mermaid
+flowchart TD
+    UI["React and TypeScript client"] -->|HTTP and JSON| API
+    subgraph App["Spring Boot application"]
+        API["Spring Security and REST controllers"] --> Core["Incident workflow"]
+        API --> Identity["Accounts and teams"]
+        API --> Reads["Dashboard and search"]
+        Core -->|Spring events| Listeners["SLA, audit and notification listeners"]
+        Timer["Scheduled SLA check"] -->|Warning and breach events| Listeners
+        Core --> Files["Attachment storage interface"]
+    end
+    Identity --> DB[("PostgreSQL")]
+    Reads --> DB
+    Core --> DB
+    Listeners --> DB
+    Timer --> DB
+    Files --> Objects[("MinIO")]
 ```
 
-Save it privately as `JWT_SECRET`. On a populated database, use the
-PostgreSQL owner's authenticated psql session and `\password` for the
-application role, then update the matching local password. Changing the
-Compose value alone will not update an initialized volume. Replace any
-old seeded administrator password through an authorized account recovery
-process. Recreate affected containers and verify login before resuming use.
-Keep existing database volumes intact.
+### Follow a status change through the code
 
-## Account lifecycle and the V2 upgrade
+1. [IncidentController](src/main/java/com/incidentplatform/incident/controller/IncidentController.java) accepts `PATCH /api/incidents/{id}/status` after Spring Security checks the caller's role.
+2. [IncidentService](src/main/java/com/incidentplatform/incident/service/IncidentService.java) checks the transition, records timestamps, saves the incident, and publishes a status-change event.
+3. The [SLA](src/main/java/com/incidentplatform/sla/listener/SlaLifeCycleListener.java), [audit](src/main/java/com/incidentplatform/audit/listener/ActivityLogListener.java), and [notification](src/main/java/com/incidentplatform/notification/listener/NotificationListener.java) listeners handle their own updates before the transaction commits.
 
-V2 keeps existing user IDs and marks all accounts active at generation zero.
-Cookies now contain a user ID and a session generation. **Everyone must sign
-in once after upgrading from V1.** Verify access to an administrator account
-and back up the database before the upgrade. Drain all older API instances
-before starting the new release and letting administrators change accounts.
-Older builds accept legacy cookies and expose hard deletion. If the upgrade
-fails, pause the affected operations and repair forward with the new columns
-and audit history intact.
+## Engineering decisions
 
-Use an authenticated administrator session for the following operations.
-The lifecycle commands take no request body.
-
-| Request | Effect |
+| Decision | Benefit and trade-off |
 | --- | --- |
-| `GET /api/users` | Lists active accounts for ordinary pickers. Admins can add `?state=INACTIVE` or `?state=ALL`. |
-| `POST /api/users/{id}/deactivate` | Blocks password login and revokes every existing cookie on the next request after commit. |
-| `GET /api/users/{id}/outstanding-assignments?page=0&size=20` | Returns incident IDs, titles, statuses and service IDs for work still assigned to that account. |
-| `POST /api/users/{id}/reactivate` | Restores login eligibility. Require a fresh sign-in on each device. |
-| `DELETE /api/users/{id}` | Returns 410 to administrators. Older clients must use the new commands. |
+| **Synchronous domain events** | Each listener owns its part of the workflow. A failed listener can roll back the database transaction, which keeps records consistent but makes the request depend on every listener succeeding. |
+| **Separate file storage from incident records** | [AttachmentService](src/main/java/com/incidentplatform/incident/service/AttachmentService.java) stores metadata and the object key in PostgreSQL. [MinIO](src/main/java/com/incidentplatform/incident/storage/MinioFileStorageService.java) holds the file bytes. A database rollback cannot undo an object upload, so failures can leave an orphaned file. |
+| **Compute dashboard metrics in the database** | [DashboardService](src/main/java/com/incidentplatform/dashboard/service/DashboardService.java) combines grouped counts and averages. The browser receives a compact summary, while each refresh incurs database work. |
+| **Serialize changes to administrator access** | Two administrators could each see two active admins and disable one another. A [PostgreSQL transaction lock](src/main/java/com/incidentplatform/identity/service/AccountLifecycleService.java) makes the second request wait and recheck authority. This trades some write concurrency for a guarantee that an active administrator remains. |
 
-Deactivation preserves memberships, past contributions and existing assignments.
-Use the returned `outstandingAssignments` URL to review OPEN, ACKNOWLEDGED and
-INVESTIGATING incidents. Reassign them via the normal incident assignment
-endpoint. A reopened incident can reappear in this list. New assignments to
-inactive users return 409. Repeated lifecycle commands report `changed=false`
-without duplicating audit records. Only admins can see account events.
+### Account lifecycle
 
-An administrator cannot self-deactivate, demote the last active administrator
-or change a disabled user's role. Deactivation and role changes use the same
-transaction-scoped PostgreSQL advisory lock. Bootstrap never reactivates an
-existing administrator.
+When an engineer leaves, an administrator can deactivate the account and review its outstanding assignments. Past comments, incident ownership, and audit entries still identify the original contributor.
 
-## Running the tests
+The backend issues a signed JWT in an HttpOnly cookie. The token contains a user ID and a session version. Deactivation increments the stored version. On the next authenticated request, the [session check](src/main/java/com/incidentplatform/common/security/UserDetailsServiceImpl.java) compares both versions and checks the account state. Reactivation requires a new login on every device. The cost is a database lookup per authenticated request.
 
-Use JDK 21 and the Maven wrapper from this directory. Integration tests also
-require a running Docker engine. The first run may download container images.
+[Account management API and upgrade guide](docs/operations.md#account-lifecycle-and-the-v2-upgrade)
 
-| Suite | PowerShell command | Reports |
-| --- | --- | --- |
-| Unit | `.\mvnw.cmd test` | `target/surefire-reports` |
-| Integration | `.\mvnw.cmd "-DskipUnitTests=true" verify` | `target/failsafe-reports` |
-| Both | `.\mvnw.cmd verify` | Both directories |
+## Tests
 
-On Linux or macOS, use `./mvnw` in place of `.\mvnw.cmd`.
+The latest verified backend run passed **66 unit tests and 27 integration tests**. The integration suite starts disposable PostgreSQL databases with Testcontainers, applies Flyway migrations, and exercises the API over HTTP. The HTTP tests replace file storage with a test double.
 
-The HTTP suite starts the application on a random port, runs Flyway on empty
-PostgreSQL and signs in through the real login endpoint. It replaces file
-storage with a test double. The migration suite starts a separate database,
-loads [the V1 fixture](src/test/resources/fixtures/v1.sql), then migrates to
-the latest version and checks that legacy data survives a second run.
-Testcontainers disposes of the test databases. No local database, Compose stack,
-MinIO server or `.env` file is required.
+| Question | Test evidence |
+| --- | --- |
+| Can two admins disable one another concurrently? Do old cookies work after reactivation? | [Account lifecycle and concurrency tests](src/test/java/com/incidentplatform/AccountLifecycleIT.java) |
+| Does a failed incident creation leave partial records? | [HTTP workflow and rollback tests](src/test/java/com/incidentplatform/BackendApplicationIT.java) |
+| Does the schema upgrade preserve existing users, memberships, and incident evidence? | [Populated database migration test](src/test/java/com/incidentplatform/PostgresMigrationIT.java) |
+| Does restarting the application create another administrator? | [Bootstrap and restart test](src/test/java/com/incidentplatform/RuntimeBootstrapIT.java) |
 
-V1 stores a single global role per user. The `dual` account belongs to both
-Payments and Orders. Team-specific roles and the Infrastructure support
-relationship are reserved for PRs 05 and 06.
+Run the full suite with **JDK 21 and Docker**. It needs no local database or `.env` file.
 
-Tests tagged `legacy-gap` deliberately reproduce existing behavior. Update
-the access assertions as PRs 09 and 10 restrict writes and private evidence.
-The SLA cases record late actions counted as met before the next scan and
-incident creation rolling back when a rule is missing.
+```sh
+sh ./mvnw verify
+```
+
+On Windows PowerShell, use `.\mvnw.cmd verify`. See [test commands and reports](docs/operations.md#running-the-tests) for the separate suites.
+
+## Run locally
+
+1. Install Docker with Compose. From this repository, copy [`.env.example`](.env.example) to `.env` if you do not already have one. Fill in PostgreSQL, MinIO, and JWT settings using the [setup guide](docs/operations.md#local-development).
+2. For an empty database, configure the [one-time administrator](docs/operations.md#first-administrator). Run the commands below, verify login, then remove the temporary bootstrap settings and recreate the backend container.
+
+   ```sh
+   docker compose config --quiet
+   docker compose up --build -d
+   ```
+
+3. Check [API health](http://localhost:8080/actuator/health) and explore [Swagger UI](http://localhost:8080/swagger-ui.html). The first build compiles MinIO from pinned source and may take several minutes.
+4. Start the [React client](https://github.com/Abdellah0x1/Incident-Management-frontend) with `npm ci` and `npm run dev`. Open [localhost:5173](http://localhost:5173), create a service, and walk through the checkout incident above.
+
+## Current limits
+
+Roles currently apply across the organization. Team-scoped permissions and tighter access to investigation files are planned. The [SLA tests](src/test/java/com/incidentplatform/sla/service/SlaServiceTest.java) also document a timing gap where an action just after its deadline can count as on time until the next scheduled check. Use synthetic data for demonstrations.
