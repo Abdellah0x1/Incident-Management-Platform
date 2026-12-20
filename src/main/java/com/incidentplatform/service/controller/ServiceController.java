@@ -34,6 +34,11 @@ public class ServiceController {
         return ResponseEntity.ok(serviceService.getAllServices(pageable));
     }
 
+    @GetMapping("/unmapped")
+    public PageResponse<ServiceResponse> unmapped(@PageableDefault(size = 20) Pageable pageable) {
+        return serviceService.unmapped(pageable);
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ServiceResponse> getService(@PathVariable Long id) {
         return ResponseEntity.ok(serviceService.getService(id));
