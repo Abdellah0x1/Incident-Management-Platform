@@ -2,9 +2,11 @@ package com.incidentplatform.service.controller;
 
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.service.dto.request.CreateServiceRequest;
+import com.incidentplatform.service.dto.request.SetServiceOwnershipRequest;
 import com.incidentplatform.service.dto.request.UpdateServiceRequest;
 import com.incidentplatform.service.dto.request.UpdateServiceStatusRequest;
 import com.incidentplatform.service.dto.response.ServiceResponse;
+import com.incidentplatform.service.service.ServiceOwnershipService;
 import com.incidentplatform.service.service.ServiceService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,11 +23,11 @@ import org.springframework.web.bind.annotation.*;
 public class ServiceController {
 
     private final ServiceService serviceService;
+    private final ServiceOwnershipService ownership;
 
     @PostMapping
-    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<ServiceResponse> createService(@Valid @RequestBody CreateServiceRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(serviceService.createService(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(ownership.create(request));
     }
 
     @GetMapping
@@ -42,6 +44,11 @@ public class ServiceController {
     @GetMapping("/{id}")
     public ResponseEntity<ServiceResponse> getService(@PathVariable Long id) {
         return ResponseEntity.ok(serviceService.getService(id));
+    }
+
+    @PutMapping("/{id}/ownership")
+    public ServiceResponse setOwnership(@PathVariable Long id, @Valid @RequestBody SetServiceOwnershipRequest request) {
+        return ownership.replace(id, request);
     }
 
     @PutMapping("/{id}")
@@ -61,7 +68,6 @@ public class ServiceController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ADMIN')")
     public ResponseEntity<Void> deleteService(@PathVariable Long id) {
         serviceService.deleteService(id);
         return ResponseEntity.noContent().build();

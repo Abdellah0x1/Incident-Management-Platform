@@ -2,18 +2,25 @@ package com.incidentplatform.service.repository;
 
 import com.incidentplatform.service.ServiceTeamLookup;
 import com.incidentplatform.service.entity.Service;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Repository
 public interface ServiceRepository extends JpaRepository<Service, Long>, ServiceTeamLookup {
     boolean existsByTitleIgnoreCase(String title);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Service s where s.id = :id")
+    Optional<Service> findForUpdate(Long id);
 
     Page<Service> findByOwnerTeamIdIsNull(Pageable page);
 

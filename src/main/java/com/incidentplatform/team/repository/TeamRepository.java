@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -19,6 +20,10 @@ public interface TeamRepository extends JpaRepository<Team, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Team t where t.id = :id")
     Optional<Team> findForUpdate(Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select t from Team t where t.id in :ids order by t.id")
+    List<Team> lockForServiceMapping(List<Long> ids);
 
     @Query(value = """
             select new com.incidentplatform.team.dto.response.TeamSummaryResponse(

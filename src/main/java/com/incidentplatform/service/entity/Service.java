@@ -52,6 +52,16 @@ public class Service {
         return Collections.unmodifiableSet(supportingTeamIds);
     }
 
+    public ServiceOwnership ownership() {
+        return ownerTeamId == null ? null : new ServiceOwnership(ownerTeamId, supportingTeamIds.stream().toList());
+    }
+
+    public void assignOwnership(ServiceOwnership ownership) {
+        ownerTeamId = ownership.ownerTeamId();
+        supportingTeamIds.clear();
+        supportingTeamIds.addAll(ownership.supportingTeamIds());
+    }
+
     @PrePersist
     public void prePersist() {
         this.createdAt = LocalDateTime.now();
