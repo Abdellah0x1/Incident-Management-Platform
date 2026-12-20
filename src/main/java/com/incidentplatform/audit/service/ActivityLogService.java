@@ -28,6 +28,7 @@ public class ActivityLogService {
         if (actor.isPlatformAdmin()) {
             types.add("User");
             types.add("TeamMembership");
+            types.add("ServiceOwnership");
         }
         if (actor.legacyAuthority() == ROLE.ADMIN || actor.legacyAuthority() == ROLE.INCIDENT_MANAGER) {
             types.add("Incident");

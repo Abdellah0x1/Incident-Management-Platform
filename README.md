@@ -4,7 +4,7 @@ A full-stack application that helps engineering teams coordinate service outages
 
 **Java 21 · Spring Boot 4 · PostgreSQL · React 19 · TypeScript · Docker**
 
-[Web client](https://github.com/Abdellah0x1/Incident-Management-frontend) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [93 backend tests](#tests) · [Run locally](#run-locally)
+[Web client](https://github.com/Abdellah0x1/Incident-Management-frontend) · [Architecture](#architecture) · [Engineering decisions](#engineering-decisions) · [Backend tests](#tests) · [Run locally](#run-locally)
 
 This repository contains the Spring Boot API. Two examples worth exploring are [how a status change updates three parts of the system](#follow-a-status-change-through-the-code) and [how the API revokes access across devices without losing incident history](#account-lifecycle).
 
@@ -67,15 +67,21 @@ Each signed JWT carries a user ID and a session version in an HttpOnly cookie. D
 
 [Account management API and upgrade guide](docs/operations.md#account-lifecycle-and-the-v2-upgrade)
 
+### Service ownership
+
+A payment service can have one accountable team and several supporting teams. The [ownership API](docs/service-ownership.md) lets a platform admin transfer responsibility without changing health or moving incident history. Each change and its audit entry commit together. The database prevents deletion of referenced teams, while the API explains which dependency needs attention.
+
 ## Tests
 
-The latest verified backend run passed **66 unit tests and 27 integration tests**. The integration suite starts disposable PostgreSQL databases with Testcontainers, applies Flyway migrations, and exercises the API over HTTP. The HTTP tests replace file storage with a test double.
+The integration suite starts disposable PostgreSQL databases with Testcontainers, applies Flyway migrations, and exercises the API over HTTP. The HTTP tests replace file storage with a test double.
 
 | Question | Test evidence |
 | --- | --- |
 | Can two admins disable one another concurrently? Do old cookies work after reactivation? | [Account lifecycle and concurrency tests](src/test/java/com/incidentplatform/AccountLifecycleIT.java) |
 | Does a failed incident creation leave partial records? | [HTTP workflow and rollback tests](src/test/java/com/incidentplatform/BackendApplicationIT.java) |
 | Does the schema upgrade preserve existing users, memberships, and incident evidence? | [Populated database migration test](src/test/java/com/incidentplatform/PostgresMigrationIT.java) |
+| Can a service change owners while another admin deletes a supporting team? | [Ownership, rollback and concurrency tests](src/test/java/com/incidentplatform/ServiceOwnershipIT.java) |
+| Can someone lead Payments while only observing Orders? | [Team role and revocation tests](src/test/java/com/incidentplatform/TeamMembershipIT.java) |
 | Does restarting the application create another administrator? | [Bootstrap and restart test](src/test/java/com/incidentplatform/RuntimeBootstrapIT.java) |
 
 Run the full suite with **JDK 21 and Docker**. It needs no local database or `.env` file.
@@ -97,8 +103,9 @@ On Windows PowerShell, use `.\mvnw.cmd verify`. See [test commands and reports](
    ```
 
 3. Check [API health](http://localhost:8080/actuator/health) and explore [Swagger UI](http://localhost:8080/swagger-ui.html). The first build compiles MinIO from pinned source and may take several minutes.
-4. Start the [React client](https://github.com/Abdellah0x1/Incident-Management-frontend) with `npm ci` and `npm run dev`. Open [localhost:5173](http://localhost:5173), create a service, and walk through the checkout incident above.
+4. Sign in as a platform admin and use the [service ownership example](docs/service-ownership.md#try-it-locally) to create a team and a service through Swagger UI. The web client still needs the owner picker.
+5. Start the [React client](https://github.com/Abdellah0x1/Incident-Management-frontend) with `npm ci` and `npm run dev`. Open [localhost:5173](http://localhost:5173) to view the service.
 
 ## Current limits
 
-Roles currently apply across the organization. Team-scoped permissions and tighter access to investigation files are planned. The [SLA tests](src/test/java/com/incidentplatform/sla/service/SlaServiceTest.java) also document a timing gap where an action just after its deadline can count as on time until the next scheduled check. Use synthetic data for demonstrations.
+Team membership management is scoped to each team. Incident actions and investigation files still use legacy access checks. The [SLA tests](src/test/java/com/incidentplatform/sla/service/SlaServiceTest.java) also document a timing gap where an action just after its deadline can count as on time until the next scheduled check. Use synthetic data for demonstrations.

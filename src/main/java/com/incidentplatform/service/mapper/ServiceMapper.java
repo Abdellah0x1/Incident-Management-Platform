@@ -13,7 +13,9 @@ public class ServiceMapper {
                 service.getTitle(),
                 service.getDescription(),
                 service.getStatus(),
-                service.getCreatedAt()
+                service.getCreatedAt(),
+                service.getOwnerTeamId(),
+                service.getSupportingTeamIds().stream().sorted().toList()
         );
     }
 }

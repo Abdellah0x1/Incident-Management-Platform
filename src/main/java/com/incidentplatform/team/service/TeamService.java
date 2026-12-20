@@ -4,6 +4,7 @@ import com.incidentplatform.common.Exception.ApiException;
 import com.incidentplatform.common.Exception.ConflictException;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
+import com.incidentplatform.service.ServiceTeamLookup;
 import com.incidentplatform.team.dto.request.CreateTeamRequest;
 import com.incidentplatform.team.dto.request.UpdateTeamRequest;
 import com.incidentplatform.team.dto.response.TeamResponse;
@@ -26,6 +27,7 @@ public class TeamService {
     private final TeamRepository teamRepository;
     private final TeamMembershipRepository memberships;
     private final TeamMapper mapper;
+    private final ServiceTeamLookup services;
 
     @Transactional
     public TeamResponse createTeam(CreateTeamRequest request) {
@@ -74,6 +76,9 @@ public class TeamService {
                 .orElseThrow(() -> new ResourceNotFoundException("Team", "id", teamId));
         if (memberships.existsByTeam_Id(teamId)) {
             throw new ConflictException("TEAM_HAS_MEMBERS", "Remove all members before deleting the team");
+        }
+        if (services.referencesTeam(teamId)) {
+            throw new ConflictException("TEAM_REFERENCED_BY_SERVICE", "Reassign owned and supported services first");
         }
         teamRepository.delete(team);
     }

@@ -42,7 +42,7 @@ through the deployment environment or the local Compose `.env`.
 | `APP_BOOTSTRAP_EMAIL` | An unused email address |
 | `APP_BOOTSTRAP_PASSWORD` | A new random password, at least 8 characters and at most 72 UTF-8 bytes |
 
-Verify login and the `ADMIN` role at `GET /api/users/me`. Remove all four
+Verify login and `platformRole: ADMIN` at `GET /api/users/me`. Remove all four
 settings and restart the backend. For Compose use
 `docker compose up -d --force-recreate backend`. Repeated bootstrap skips
 an existing administrator. A username or email collision fails startup
@@ -143,13 +143,14 @@ On Linux or macOS, use `sh ./mvnw` in place of `.\mvnw.cmd`.
 The HTTP suite starts the application on a random port, runs Flyway on empty
 PostgreSQL and signs in through the real login endpoint. It replaces file
 storage with a test double. The migration suite starts a separate database,
-loads [the V1 fixture](../src/test/resources/fixtures/v1.sql), then migrates to
+loads a populated V1, V2 or V3 schema, then migrates to
 the latest version and checks that legacy data survives a second run.
 Testcontainers disposes of the test databases. No local database, Compose stack,
 MinIO server or `.env` file is required.
 
-Each user currently has one global role. The `dual` fixture belongs to
-Payments and Orders. Membership alone does not restrict incident access.
+The `dual` fixture leads Payments and observes Orders. See the
+[team role guide](team-memberships.md) and [service ownership guide](service-ownership.md)
+for the current API. Incident access still uses the legacy role.
 
 Tests tagged `legacy-gap` deliberately reproduce existing behavior. They
 cover broad access to incident actions and evidence, late actions counted

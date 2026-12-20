@@ -3,6 +3,7 @@ package com.incidentplatform.team.service;
 import com.incidentplatform.common.Exception.ApiException;
 import com.incidentplatform.common.Exception.ConflictException;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
+import com.incidentplatform.service.ServiceTeamLookup;
 import com.incidentplatform.team.dto.request.CreateTeamRequest;
 import com.incidentplatform.team.dto.request.UpdateTeamRequest;
 import com.incidentplatform.team.entity.Team;
@@ -21,7 +22,8 @@ import static org.mockito.Mockito.*;
 class TeamServiceTest {
     private final TeamRepository teams = mock(TeamRepository.class);
     private final TeamMembershipRepository members = mock(TeamMembershipRepository.class);
-    private final TeamService service = new TeamService(teams, members, new TeamMapper());
+    private final ServiceTeamLookup services = mock(ServiceTeamLookup.class);
+    private final TeamService service = new TeamService(teams, members, new TeamMapper(), services);
 
     @Test
     void createTeamRejectsDuplicateName() {
@@ -45,6 +47,15 @@ class TeamServiceTest {
     @Test
     void getTeamNotFoundThrowsResourceNotFound() {
         assertThrows(ResourceNotFoundException.class, () -> service.getTeam(1L));
+    }
+
+    @Test
+    void cannotRemoveAnEmptyTeamReferencedByAService() {
+        when(teams.findForUpdate(1L)).thenReturn(Optional.of(new Team()));
+        when(services.referencesTeam(1L)).thenReturn(true);
+        var failure = assertThrows(ConflictException.class, () -> service.deleteTeam(1L));
+        assertEquals("TEAM_REFERENCED_BY_SERVICE", failure.getCode());
+        verify(teams, never()).delete(any());
     }
 
     @Test
