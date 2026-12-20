@@ -1,10 +1,10 @@
 package com.incidentplatform;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.util.List;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,9 +12,46 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class PostgresMigrationIT {
+
+    @Test
+    void v3UpgradePreservesStatusAndIncidentsAndProtectsServiceTeams() {
+        try (var postgres = new PostgreSQLContainer("postgres:18.4-alpine")) {
+            postgres.start();
+            var dataSource = new DriverManagerDataSource(
+                    postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+            Flyway.configure().dataSource(dataSource).target("3").load().migrate();
+            new ResourceDatabasePopulator(new ClassPathResource("fixtures/current.sql")).execute(dataSource);
+            var sql = new JdbcTemplate(dataSource);
+            var before = sql.queryForList("select id, title, description, status, created_at from services order by id");
+            var latest = Flyway.configure().dataSource(dataSource).load();
+            latest.migrate();
+            assertEquals(0, latest.migrate().migrationsExecuted);
+            assertEquals(before, sql.queryForList("select id, title, description, status, created_at from services order by id"));
+            assertEquals(2, sql.queryForObject("select count(*) from services where owner_team_id is null", Integer.class));
+            assertEquals(301L, sql.queryForObject("select service_id from incidents where id=401", Long.class));
+            assertEquals(0, sql.queryForObject("select count(*) from service_support_teams", Integer.class));
+
+            sql.update("update services set owner_team_id=201 where id=302");
+            sql.update("insert into service_support_teams values (302,202), (302,203)");
+            for (String command : List.of(
+                    "insert into service_support_teams values (302,202)",
+                    "insert into service_support_teams values (302,999)",
+                    "insert into service_support_teams values (999,201)",
+                    "update services set owner_team_id=999 where id=301",
+                    "delete from teams where id=201",
+                    "delete from teams where id=202")) {
+                assertThrows(DataIntegrityViolationException.class, () -> sql.update(command));
+            }
+            sql.update("delete from services where id=302");
+            assertEquals(0, sql.queryForObject("select count(*) from service_support_teams", Integer.class));
+            assertEquals(3, sql.queryForObject("select count(*) from teams", Integer.class));
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2})
