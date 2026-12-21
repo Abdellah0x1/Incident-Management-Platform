@@ -7,6 +7,7 @@ import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
+import com.incidentplatform.incident.access.IncidentAccessPolicy;
 import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
@@ -117,7 +118,8 @@ class IncidentServiceTest {
                 serviceRepository,
                 new IncidentMapper(),
                 authUtils,
-                publishedEvents::add
+                publishedEvents::add,
+                new IncidentAccessPolicy(incidentRepository, serviceRepository, id -> List.of())
         );
     }
 

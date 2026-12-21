@@ -7,6 +7,7 @@ import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
+import com.incidentplatform.incident.access.IncidentAccessPolicy;
 import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
@@ -43,6 +44,7 @@ public class IncidentService {
     private final IncidentMapper mapper;
     private final AuthUtils authUtils;
     private final ApplicationEventPublisher eventPublisher;
+    private final IncidentAccessPolicy access;
 
     @Transactional
     public IncidentResponse createIncident(CreateIncidentRequest request) {
@@ -63,13 +65,16 @@ public class IncidentService {
 
         Incident saved = incidentRepository.save(incident);
         eventPublisher.publishEvent(new IncidentCreatedEvent(saved, currentUser));
-        return mapper.toResponse(saved);
+        return detail(saved, currentUser);
     }
 
     @Transactional(readOnly = true)
     public IncidentResponse getIncident(Long incidentId) {
-        Incident incident = findIncidentOrThrow(incidentId);
-        return mapper.toResponse(incident);
+        return detail(findIncidentOrThrow(incidentId), authUtils.getCurrentUser());
+    }
+
+    private IncidentResponse detail(Incident incident, User actor) {
+        return mapper.toResponse(incident, null, access.allowedActions(actor, incident.getId()));
     }
 
     @Transactional(readOnly = true)
@@ -112,8 +117,9 @@ public class IncidentService {
         }
 
         Incident saved = incidentRepository.save(incident);
-        eventPublisher.publishEvent(new IncidentUpdatedEvent(saved, authUtils.getCurrentUser(), saved.getTitle()));
-        return mapper.toResponse(saved);
+        User actor = authUtils.getCurrentUser();
+        eventPublisher.publishEvent(new IncidentUpdatedEvent(saved, actor, saved.getTitle()));
+        return detail(saved, actor);
     }
 
     @Transactional
@@ -129,8 +135,9 @@ public class IncidentService {
         recordTransitionTimestamp(incident, targetStatus);
 
         Incident saved = incidentRepository.save(incident);
-        eventPublisher.publishEvent(new IncidentStatusChangedEvent(saved, currentStatus, targetStatus, authUtils.getCurrentUser()));
-        return mapper.toResponse(saved);
+        User actor = authUtils.getCurrentUser();
+        eventPublisher.publishEvent(new IncidentStatusChangedEvent(saved, currentStatus, targetStatus, actor));
+        return detail(saved, actor);
     }
 
     @Transactional
@@ -141,8 +148,9 @@ public class IncidentService {
         incident.setAssignedTo(newAssignee);
 
         Incident saved = incidentRepository.save(incident);
-        eventPublisher.publishEvent(new IncidentAssignedEvent(saved, previousAssignee, newAssignee, authUtils.getCurrentUser()));
-        return mapper.toResponse(saved);
+        User actor = authUtils.getCurrentUser();
+        eventPublisher.publishEvent(new IncidentAssignedEvent(saved, previousAssignee, newAssignee, actor));
+        return detail(saved, actor);
     }
 
     @Transactional
