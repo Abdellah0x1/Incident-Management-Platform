@@ -3,10 +3,14 @@ package com.incidentplatform.incident.access;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.repository.IncidentRepository;
 import com.incidentplatform.service.ServiceTeamLookup;
+import com.incidentplatform.service.dto.response.ServiceChoice;
 import com.incidentplatform.team.TeamMembershipLookup;
 import com.incidentplatform.team.dto.response.MembershipSummary;
 import com.incidentplatform.team.entity.TeamRole;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +49,17 @@ public class IncidentAccessPolicy {
 
     public boolean canTriageService(User actor, Long serviceId) {
         return canCreate(actor, serviceId);
+    }
+
+    public Page<ServiceChoice> creationServices(User actor, String query, Pageable page) {
+        var stable = PageRequest.of(page.getPageNumber(), page.getPageSize());
+        if (!active(actor)) return Page.empty(stable);
+        var teams = memberships.forUser(actor.getId()).stream()
+                .filter(m -> m.teamRole().canRespond())
+                .map(MembershipSummary::teamId)
+                .collect(Collectors.toSet());
+        if (teams.isEmpty()) return Page.empty(stable);
+        return services.mappedServices(teams, query.strip(), stable);
     }
 
     private Set<TeamRole> rolesFor(User actor, Long serviceId) {

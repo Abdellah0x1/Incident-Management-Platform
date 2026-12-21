@@ -23,6 +23,7 @@ import com.incidentplatform.incident.event.IncidentUpdatedEvent;
 import com.incidentplatform.incident.mapper.IncidentMapper;
 import com.incidentplatform.incident.repository.IncidentRepository;
 import com.incidentplatform.incident.spec.IncidentSpecifications;
+import com.incidentplatform.service.dto.response.ServiceChoice;
 import com.incidentplatform.service.repository.ServiceRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,6 +46,11 @@ public class IncidentService {
     private final AuthUtils authUtils;
     private final ApplicationEventPublisher eventPublisher;
     private final IncidentAccessPolicy access;
+
+    @Transactional(readOnly = true)
+    public PageResponse<ServiceChoice> creationServices(String query, Pageable page) {
+        return PageResponse.from(access.creationServices(authUtils.getCurrentUser(), query, page));
+    }
 
     @Transactional
     public IncidentResponse createIncident(CreateIncidentRequest request) {

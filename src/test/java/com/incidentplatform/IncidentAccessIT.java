@@ -65,6 +65,48 @@ class IncidentAccessIT extends PostgresHttpTest {
         assertEquals(PUBLIC, detail(support, "401").allowedActions());
     }
 
+    @Test
+    void creationChoicesIncludeBothKindsOfGrantAndExcludeOtherTeamsAndUnmappedServices() {
+        var dual = login("dual");
+        var support = login("support");
+        sql.update("""
+                insert into services(id,title,description,status,created_at)
+                values(303,'Pending review','Unowned','OPERATIONAL',now())
+                """);
+        sql.update("insert into service_support_teams values(303,203)");
+        for (var client : Set.of(dual, support)) {
+            client.get().uri("/incidents/creation-services").exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(1)
+                    .jsonPath("$.content[0].id").isEqualTo(301)
+                    .jsonPath("$.content[0].title").isEqualTo("Payment API")
+                    .jsonPath("$.content[0].description").doesNotExist();
+        }
+        for (var name : Set.of("operator", "employee", "legacy")) {
+            login(name).get().uri("/incidents/creation-services?teamId=201&role=TEAM_LEAD")
+                    .exchange().expectStatus().isOk().expectBody().jsonPath("$.totalElements").isEqualTo(0);
+        }
+        login("operator").delete().uri("/teams/203/members/105").exchange().expectStatus().isOk();
+        support.get().uri("/incidents/creation-services").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(0);
+    }
+
+    @Test
+    void serviceChoicesFilterAndDeduplicateBeforeCountingAndPaging() {
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(102,203,'RESPONDER',103)");
+        sql.update("""
+                insert into services(id,title,description,status,created_at,owner_team_id)
+                select n, 'Search ' || n, 'Test', 'OPERATIONAL', now(), 201
+                from generate_series(500,600) n
+                """);
+        var dual = login("dual");
+        dual.get().uri("/incidents/creation-services?size=1").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(102)
+                .jsonPath("$.content[0].id").isEqualTo(301);
+        dual.get().uri("/incidents/creation-services?q=SEARCH&size=20&page=5").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.totalElements").isEqualTo(101)
+                .jsonPath("$.content[0].id").isEqualTo(600);
+    }
+
     private IncidentResponse detail(RestTestClient client, String path) {
         return client.get().uri("/incidents/" + path).exchange().expectStatus().isOk()
                 .expectBody(IncidentResponse.class).returnResult().getResponseBody();
