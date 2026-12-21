@@ -71,6 +71,10 @@ Each signed JWT carries a user ID and a session version in an HttpOnly cookie. D
 
 A payment service can have one accountable team and several supporting teams. The [ownership API](docs/service-ownership.md) lets a platform admin transfer responsibility without changing health or moving incident history. Each change and its audit entry commit together. The database prevents deletion of referenced teams, while the API explains which dependency needs attention.
 
+### Incident access decisions
+
+A lead in Payments can close a Payments incident while having read-only access in Orders. The [access policy](src/main/java/com/incidentplatform/incident/access/IncidentAccessPolicy.java) checks the stored primary service and current memberships on each request. [Incident capabilities](docs/incident-access.md) describe what the client can show. Existing routes still use legacy checks until the enforcement work ships.
+
 ## Tests
 
 The integration suite starts disposable PostgreSQL databases with Testcontainers, applies Flyway migrations, and exercises the API over HTTP. The HTTP tests replace file storage with a test double.

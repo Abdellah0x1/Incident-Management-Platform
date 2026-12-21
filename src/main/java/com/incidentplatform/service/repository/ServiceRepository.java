@@ -1,6 +1,7 @@
 package com.incidentplatform.service.repository;
 
 import com.incidentplatform.service.ServiceTeamLookup;
+import com.incidentplatform.service.dto.response.ServiceChoice;
 import com.incidentplatform.service.entity.Service;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -32,6 +33,20 @@ public interface ServiceRepository extends JpaRepository<Service, Long>, Service
             where s.id = :serviceId and s.owner_team_id is not null
             """, nativeQuery = true)
     Set<Long> operationalTeamIds(Long serviceId);
+
+    @Override
+    @Query(value = """
+            select distinct new com.incidentplatform.service.dto.response.ServiceChoice(s.id, s.title)
+            from Service s left join s.supportingTeamIds support
+            where s.ownerTeamId is not null and (s.ownerTeamId in :teamIds or support in :teamIds)
+              and locate(lower(:q), lower(s.title)) > 0
+            order by s.title, s.id
+            """, countQuery = """
+            select count(distinct s.id) from Service s left join s.supportingTeamIds support
+            where s.ownerTeamId is not null and (s.ownerTeamId in :teamIds or support in :teamIds)
+              and locate(lower(:q), lower(s.title)) > 0
+            """)
+    Page<ServiceChoice> mappedServices(Set<Long> teamIds, String q, Pageable page);
 
     @Override
     @Query(value = """

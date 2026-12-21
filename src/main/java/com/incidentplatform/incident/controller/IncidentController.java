@@ -10,6 +10,7 @@ import com.incidentplatform.incident.dto.response.IncidentSummaryResponse;
 import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
 import com.incidentplatform.incident.service.IncidentService;
+import com.incidentplatform.service.dto.response.ServiceChoice;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -48,6 +49,13 @@ public class IncidentController {
         return ResponseEntity.ok(
                 incidentService.searchIncidents(status, severity, assignedToId, serviceId, from, to, keyword, pageable)
         );
+    }
+
+    @GetMapping("/creation-services")
+    public PageResponse<ServiceChoice> creationServices(
+            @RequestParam(defaultValue = "") String q,
+            @PageableDefault(size = 20) Pageable page) {
+        return incidentService.creationServices(q, page);
     }
 
     @GetMapping("/{id}")
