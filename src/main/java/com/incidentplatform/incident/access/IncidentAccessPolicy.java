@@ -1,0 +1,63 @@
+package com.incidentplatform.incident.access;
+
+import com.incidentplatform.identity.entity.User;
+import com.incidentplatform.incident.repository.IncidentRepository;
+import com.incidentplatform.service.ServiceTeamLookup;
+import com.incidentplatform.team.TeamMembershipLookup;
+import com.incidentplatform.team.dto.response.MembershipSummary;
+import com.incidentplatform.team.entity.TeamRole;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/** The caller supplies the active account loaded by AuthUtils, never request claims. */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class IncidentAccessPolicy {
+    private final IncidentRepository incidents;
+    private final ServiceTeamLookup services;
+    private final TeamMembershipLookup memberships;
+
+    public boolean allows(User actor, IncidentAction action, Long incidentId) {
+        return action != null && allowedActions(actor, incidentId).contains(action);
+    }
+
+    public Set<IncidentAction> allowedActions(User actor, Long incidentId) {
+        if (!active(actor) || incidentId == null) return Set.of();
+        return incidents.findById(incidentId).map(incident -> {
+            var service = incident.getService();
+            var roles = rolesFor(actor, service == null ? null : service.getId());
+            return IncidentAction.permitted(incident.getStatus(), roles);
+        }).orElseGet(Set::of);
+    }
+
+    public boolean canSubmitReport(User actor) {
+        return active(actor);
+    }
+
+    public boolean canCreate(User actor, Long serviceId) {
+        return active(actor) && rolesFor(actor, serviceId).stream().anyMatch(TeamRole::canRespond);
+    }
+
+    public boolean canTriageService(User actor, Long serviceId) {
+        return canCreate(actor, serviceId);
+    }
+
+    private Set<TeamRole> rolesFor(User actor, Long serviceId) {
+        if (serviceId == null) return Set.of();
+        var teams = services.operationalTeamIds(serviceId);
+        if (teams.isEmpty()) return Set.of();
+        return memberships.forUser(actor.getId()).stream()
+                .filter(m -> teams.contains(m.teamId()))
+                .map(MembershipSummary::teamRole)
+                .collect(Collectors.toSet());
+    }
+
+    private boolean active(User actor) {
+        return actor != null && actor.getId() != null && actor.isActive();
+    }
+}

@@ -1,5 +1,6 @@
 package com.incidentplatform.team.repository;
 
+import com.incidentplatform.team.TeamMembershipLookup;
 import com.incidentplatform.team.dto.response.MembershipSummary;
 import com.incidentplatform.team.dto.response.TeamMemberResponse;
 import com.incidentplatform.team.entity.TeamMembership;
@@ -13,12 +14,13 @@ import org.springframework.data.jpa.repository.Query;
 import java.util.List;
 import java.util.Optional;
 
-public interface TeamMembershipRepository extends JpaRepository<TeamMembership, TeamMembershipId> {
+public interface TeamMembershipRepository extends JpaRepository<TeamMembership, TeamMembershipId>, TeamMembershipLookup {
     boolean existsByTeam_Id(Long teamId);
 
     @Query("select m.teamRole from TeamMembership m where m.team.id = :teamId and m.user.id = :userId")
     Optional<TeamRole> roleInTeam(Long teamId, Long userId);
 
+    @Override
     @Query("""
             select new com.incidentplatform.team.dto.response.MembershipSummary(t.id, t.name, m.teamRole)
             from TeamMembership m join m.team t
