@@ -1,6 +1,6 @@
 # Incident access decisions
 
-PR 08 exposes decisions for the signed-in employee. Existing write and investigation endpoints still use legacy checks. PR 09 enforces commands, PR 10 protects private reads and adds the public timeline, and PR 11 covers audited emergency access. Treat this release as a development step. A capability response can become stale between requests.
+PR 09 enforces incident writes against the current account, primary service and memberships. The client can display actions from PR 08, but each command rechecks permission. Investigation reads, attachment downloads, audit and notification privacy still need PR 10. Use synthetic data until those read boundaries are in place. Emergency access remains separate.
 
 ## Reading incident details
 
@@ -33,10 +33,37 @@ For example, an employee who leads Payments and observes Orders can close an ope
 
 An employee without a qualifying service gets an empty page. The general service catalog remains available. Incidents with no primary service and services without an owner retain public reads only. Support links alone cannot activate an unmapped service.
 
-## Integrating the policy
+## Command contract
 
-Load the actor through `AuthUtils.getCurrentUser()`. For an existing incident, call `allows(actor, action, incidentId)` **before** mutating the entity. The policy resolves the service from that incident. For direct creation, recheck `canCreate(actor, serviceId)` against the requested destination. Never accept the client's earlier list of capabilities as proof.
+The routes below start at `/api/incidents`. Use the signed-in session cookie. The server rejects unknown fields in command JSON. Never send a role, owner or team as proof of permission.
 
-Every active employee can submit a report. Service triage uses the same team eligibility as direct creation. Future central-queue handling must evaluate its designated team separately and recheck the destination before creating an incident.
+| Command | Rules |
+| --- | --- |
+| `POST /api/incidents` | Send title, description, severity and a positive `serviceId`. Omit `assignedToId` or send null to start unassigned. The service needs an owner and the actor needs an operational membership. |
+| `PUT /{id}` | Send title, description or severity. Omit `serviceId` or resend the stored ID. Explicit null fails with 400. A different ID fails the entire edit with 409 `PRIMARY_SERVICE_IMMUTABLE`. |
+| `PATCH /{id}/assign` | Send `{"assignedToId":105}` to assign or `{"assignedToId":null}` to unassign. An omitted field returns 400. |
+| `PATCH /{id}/status` | Send a target such as `{"status":"ACKNOWLEDGED"}`. Only a lead can move a non-closed incident to CLOSED. |
+| `POST /{id}/comments` | Send `{"content":"Investigating"}`. The author comes from the session. |
+| `POST /{id}/attachments` | Send multipart field `file`. The server checks the incident before writing to object storage. |
+| Incident, comment and attachment DELETE routes | Disabled for all authenticated callers, including administrators, authors and uploaders. |
 
-See [matrix tests](../src/test/java/com/incidentplatform/incident/access/IncidentAccessPolicyTest.java) and [PostgreSQL HTTP tests](../src/test/java/com/incidentplatform/IncidentAccessIT.java) for examples.
+A supporting responder can acknowledge an open incident. The same responder gets 403 when requesting CLOSED. A scoped lead repeating CLOSED gets 409. Missing authentication returns 401. An authorized caller referencing a missing incident or target gets 404.
+
+## Finding eligible assignees
+
+- For a new incident, query `GET /api/incidents/creation-services/{serviceId}/assignees?q=alex&page=0&size=20`.
+- For an existing incident, query `GET /api/incidents/{id}/assignees?q=alex&page=0&size=20`. The stored primary service determines scope.
+
+Both endpoints return the page format above with entries like `{"id":105,"username":"alex"}`. Search matches a case-insensitive username substring. The query filters and deduplicates before pagination, then orders by username and ID. An active responder or lead on the owner or any support team qualifies. Creation and reassignment recheck the candidate at write time. An inactive assignee returns 409 `INACTIVE_ASSIGNEE`. A user outside the eligible teams returns 409 `INELIGIBLE_ASSIGNEE`. Existing assignments survive deactivation and membership changes until explicitly updated.
+
+`GET /api/incidents?teamId=203` filters by owner or supporting team of the mapped primary service. It composes with the other search filters. Any active employee can browse any team. Omitting the filter retains legacy incidents and the organization-wide list.
+
+## Deployment and testing
+
+No schema change or backfill is required. Check for unowned services, incidents without a primary service and teams without active responders. Correct service mappings and memberships through the administration workflows. Service-less incidents need reconciliation. Ordinary edits cannot transfer or relink them.
+
+PR 12 should require a service, use scoped pickers, hide destructive controls and refresh the detail and choices after a 403 or 409. Older clients can offer actions or candidates the API now rejects. If legitimate writes fail, check the mapping and current membership first. Reverting enforcement would restore legacy write paths.
+
+The command service locks the existing incident, then shares a lock on the service with other commands. Ownership changes require an exclusive service lock. Account and membership updates use the same user rows as incident commands. Assignment locks actor and target in ID order. Uploads hold locks during storage I/O. Database rollback cannot undo a successful object write.
+
+See the [policy matrix](../src/test/java/com/incidentplatform/incident/access/IncidentAccessPolicyTest.java), [command tests](../src/test/java/com/incidentplatform/IncidentCommandIT.java) and [account lifecycle tests](../src/test/java/com/incidentplatform/AccountLifecycleIT.java).

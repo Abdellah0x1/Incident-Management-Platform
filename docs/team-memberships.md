@@ -4,7 +4,7 @@ A platform administrator manages accounts and global configuration. Team roles a
 
 ## API for clients
 
-All requests use the existing authenticated cookie. Read `platformRole` for administration and `memberships` for each team's controls. Keep using the existing incident checks until PRs 06 and 08–10 connect services and enforce incident permissions. The legacy `role` field remains during that transition.
+All requests use the existing authenticated cookie. Read `platformRole` for administration and `memberships` for each team's controls. Use [incident capabilities](incident-access.md) for actions on an individual incident. The legacy `role` field grants no incident write access.
 
 `GET /api/users/me` adds the following fields to the existing response. A teamless account gets an empty array.
 
@@ -39,7 +39,7 @@ Invalid payloads return 400. Disabled sessions receive 401. Inactive targets can
 2. Verify counts and exact user/team pairs against the backup. V3 maps legacy ADMIN to platform ADMIN and both other legacy roles to USER. An unknown legacy role stops migration. All existing pairs become OBSERVER. A null `changedBy` indicates backfill and the timestamp records migration time.
 3. As a platform admin, page through `GET /api/admin/membership-review?page=0&size=20` or download `GET /api/admin/membership-review/export`. Both sort by reason, team ID and user ID. Each issue gets a row, so an account can appear more than once. A team-only issue has blank user columns. Store real exports outside the repository.
 4. Confirm each elevated grant with a person and submit it explicitly. Retrying an unchanged observer grant preserves the migration marker. This report is a live view, with no approval state or bulk reconciliation. PR 26 covers reconciliation.
-5. Exercise both legacy incident access and the new team checks in rehearsal. A fresh bootstrap admin has platform ADMIN and legacy VIEWER. Platform promotion grants no legacy incident rights. Demoting an old admin clears legacy ADMIN. Keep grant controls in rehearsal until service ownership and team-based incident checks ship. Repair forward if reverting would restore old privileges.
+5. Exercise incident commands and team checks in rehearsal. A fresh bootstrap admin has platform ADMIN and legacy VIEWER. Platform promotion grants no legacy incident rights. Demoting an old admin clears legacy ADMIN. Check the owning and supporting teams before opening a service for incident creation. Repair forward if reverting would restore old privileges.
 
 Synthetic export excerpt
 

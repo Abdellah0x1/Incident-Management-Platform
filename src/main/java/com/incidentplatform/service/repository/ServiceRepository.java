@@ -23,6 +23,10 @@ public interface ServiceRepository extends JpaRepository<Service, Long>, Service
     @Query("select s from Service s where s.id = :id")
     Optional<Service> findForUpdate(Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select s from Service s where s.id = :id")
+    Optional<Service> findForCommand(Long id);
+
     Page<Service> findByOwnerTeamIdIsNull(Pageable page);
 
     @Override

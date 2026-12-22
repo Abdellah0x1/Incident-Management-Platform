@@ -150,9 +150,9 @@ MinIO server or `.env` file is required.
 
 The `dual` fixture leads Payments and observes Orders. See the
 [team role guide](team-memberships.md) and [service ownership guide](service-ownership.md)
-for the current API. Incident access still uses the legacy role.
+for the current API. The [incident command guide](incident-access.md) covers write access and the remaining read limitations.
 
 Tests tagged `legacy-gap` deliberately reproduce existing behavior. They
-cover broad access to incident actions and evidence, late actions counted
+cover broad access to incident evidence, late actions counted
 as on time before the next SLA scan, and incident creation rolling back
 when a rule is missing. Update these assertions when the behavior changes.

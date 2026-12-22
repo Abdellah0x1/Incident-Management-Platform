@@ -24,4 +24,5 @@ public enum IncidentStatus {
         }
         return TRANSITIONS.getOrDefault(this, Set.of()).contains(target);
     }
+
 }

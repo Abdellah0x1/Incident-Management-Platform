@@ -38,6 +38,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
@@ -46,7 +47,7 @@ import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
-@Sql(scripts = {"/fixtures/current.sql", "/fixtures/sla-rules.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(scripts = {"/fixtures/current.sql", "/fixtures/sla-rules.sql", "/fixtures/incident-ownership.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class BackendApplicationIT {
 
     private static final String PASSWORD = "fixture-login-only";
@@ -200,20 +201,23 @@ class BackendApplicationIT {
         }
     }
 
-    // Current behavior only. Invert these assertions as PR 09 closes the write gaps.
     @Test
-    @Tag("legacy-gap")
-    void viewerCanCurrentlyCreateAnOperationalIncidentAndComment() {
-        var employee = login("employee");
-        long id = createIncident(employee, "Viewer report");
-        employee.post().uri("/api/incidents/{id}/comments", id).contentType(APPLICATION_JSON)
-                .body(Map.of("content", "Employee comment"))
-                .exchange().expectStatus().isCreated();
+    void unrelatedEmployeeCannotCreateOperationalIncidents() {
+        login("employee").post().uri("/api/incidents").contentType(APPLICATION_JSON)
+                .body(Map.of("title", "Viewer report", "description", "Test", "severity", "HIGH", "serviceId", 301))
+                .exchange().expectStatus().isForbidden();
+        assertEquals(0, sql.queryForObject("select count(*) from incidents where title='Viewer report'", Integer.class));
     }
 
     @Test
-    @Tag("legacy-gap")
-    void unrelatedViewerCanCurrentlyUploadEvidence() {
+    void unrelatedEmployeeCannotComment() {
+        login("employee").post().uri("/api/incidents/401/comments").contentType(APPLICATION_JSON)
+                .body(Map.of("content", "Employee comment")).exchange().expectStatus().isForbidden();
+        assertEquals(0, sql.queryForObject("select count(*) from comments where content='Employee comment'", Integer.class));
+    }
+
+    @Test
+    void uploadRequiresPermissionBeforeStorage() {
         var form = new LinkedMultiValueMap<String, Object>();
         form.add("file", new ByteArrayResource("test evidence".getBytes(UTF_8)) {
             @Override
@@ -221,18 +225,20 @@ class BackendApplicationIT {
                 return "evidence.txt";
             }
         });
-        when(storage.store(any(), eq(401L))).thenReturn("fixtures/upload");
         login("employee").post().uri("/api/incidents/401/attachments")
+                .contentType(MULTIPART_FORM_DATA).body(form).exchange().expectStatus().isForbidden();
+        verifyNoInteractions(storage);
+        when(storage.store(any(), eq(401L))).thenReturn("fixtures/upload");
+        login("support").post().uri("/api/incidents/401/attachments")
                 .contentType(MULTIPART_FORM_DATA).body(form).exchange().expectStatus().isCreated()
                 .expectBody().jsonPath("$.fileName").isEqualTo("evidence.txt");
     }
 
     @Test
-    @Tag("legacy-gap")
-    void ordersManagerCanCurrentlyChangeAPaymentsIncident() {
+    void ordersManagerCannotChangeAPaymentsIncident() {
         var payments = login("dual");
         long id = createIncident(payments, "Payment issue");
-        transition(login("orders"), id, "ACKNOWLEDGED").expectStatus().isOk();
+        transition(login("orders"), id, "ACKNOWLEDGED").expectStatus().isForbidden();
     }
 
     // PR 10 must deny both reads to employees outside the investigation.

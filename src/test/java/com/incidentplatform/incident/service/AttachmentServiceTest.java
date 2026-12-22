@@ -2,7 +2,9 @@ package com.incidentplatform.incident.service;
 
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
-import com.incidentplatform.common.utils.AuthUtils;
+import com.incidentplatform.incident.access.IncidentAction;
+import com.incidentplatform.incident.access.IncidentCommands;
+import static org.mockito.Mockito.*;
 import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
@@ -41,6 +43,7 @@ class AttachmentServiceTest {
     private Map<String, byte[]> objectStore;
     private Map<Long, Incident> incidentStore;
     private User currentUser;
+    private final IncidentCommands commands = mock(IncidentCommands.class);
     private AttachmentService attachmentService;
 
     @BeforeEach
@@ -129,19 +132,17 @@ class AttachmentServiceTest {
             }
         };
 
-        AuthUtils authUtils = new AuthUtils(null) {
-            @Override
-            public User getCurrentUser() {
-                return currentUser;
-            }
-        };
+        when(commands.require(10L, IncidentAction.UPLOAD_ATTACHMENT))
+                .thenReturn(new IncidentCommands.Authorized(incident, currentUser));
+        when(commands.require(999L, IncidentAction.UPLOAD_ATTACHMENT))
+                .thenThrow(new ResourceNotFoundException("Incident", "id", 999L));
 
         attachmentService = new AttachmentService(
                 attachmentRepository,
                 incidentRepository,
                 new AttachmentMapper(),
                 fileStorageService,
-                authUtils
+                commands
         );
     }
 
@@ -176,23 +177,26 @@ class AttachmentServiceTest {
     }
 
     @Test
-    void deleteAttachmentEnforcesUploaderOrAdminAndDeletesObject() {
+    void deleteAttachmentDeniedForCreatorAndAdmin() {
         MockMultipartFile file = new MockMultipartFile("file", "a.txt", "text/plain", "hi".getBytes());
         AttachmentResponse uploaded = attachmentService.uploadAttachment(10L, file);
 
-        User otherUser = new User();
-        otherUser.setId(2L);
-        otherUser.setUsername("bob");
-        otherUser.setRole(ROLE.VIEWER);
-        currentUser = otherUser;
-
         assertThrows(AccessDeniedException.class,
                 () -> attachmentService.deleteAttachment(10L, uploaded.id()));
+        currentUser.setRole(ROLE.ADMIN);
+        currentUser.setPlatformRole(PlatformRole.ADMIN);
+        assertThrows(AccessDeniedException.class,
+                () -> attachmentService.deleteAttachment(10L, uploaded.id()));
+        assertEquals(1, attachmentStore.size());
+        assertEquals(1, objectStore.size());
+    }
 
-        otherUser.setRole(ROLE.ADMIN);
-        otherUser.setPlatformRole(PlatformRole.ADMIN);
-        attachmentService.deleteAttachment(10L, uploaded.id());
-        assertTrue(attachmentStore.isEmpty());
+    @Test
+    void deniedAttachmentLeavesNoSideEffects() {
+        doThrow(AccessDeniedException.class).when(commands).require(10L, IncidentAction.UPLOAD_ATTACHMENT);
+        var file = new MockMultipartFile("file", "a.txt", "text/plain", "hi".getBytes());
+        assertThrows(AccessDeniedException.class, () -> attachmentService.uploadAttachment(10L, file));
         assertTrue(objectStore.isEmpty());
+        assertTrue(attachmentStore.isEmpty());
     }
 }

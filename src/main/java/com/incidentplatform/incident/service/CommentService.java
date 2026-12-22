@@ -2,8 +2,8 @@ package com.incidentplatform.incident.service;
 
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
-import com.incidentplatform.common.utils.AuthUtils;
-import com.incidentplatform.identity.entity.ROLE;
+import com.incidentplatform.incident.access.IncidentAction;
+import com.incidentplatform.incident.access.IncidentCommands;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.dto.request.CreateCommentRequest;
 import com.incidentplatform.incident.dto.response.CommentResponse;
@@ -27,13 +27,14 @@ public class CommentService {
     private final CommentRepository commentRepository;
     private final IncidentRepository incidentRepository;
     private final CommentMapper commentMapper;
-    private final AuthUtils authUtils;
+    private final IncidentCommands commands;
     private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public CommentResponse addComment(Long incidentId, CreateCommentRequest request) {
-        Incident incident = findIncidentOrThrow(incidentId);
-        User currentUser = authUtils.getCurrentUser();
+        var command = commands.require(incidentId, IncidentAction.COMMENT);
+        Incident incident = command.incident();
+        User currentUser = command.actor();
 
         Comment comment = new Comment();
         comment.setContent(request.content());
@@ -54,20 +55,8 @@ public class CommentService {
         );
     }
 
-    @Transactional
     public void deleteComment(Long incidentId, Long commentId) {
-        Comment comment = commentRepository.findById(commentId)
-                .filter(c -> c.getIncident() != null && c.getIncident().getId().equals(incidentId))
-                .orElseThrow(() -> new ResourceNotFoundException("Comment", "id", commentId));
-
-        User currentUser = authUtils.getCurrentUser();
-        boolean isAuthor = comment.getAuthor() != null && comment.getAuthor().getId().equals(currentUser.getId());
-        boolean isAdmin = currentUser.legacyAuthority() == ROLE.ADMIN;
-        if (!isAuthor && !isAdmin) {
-            throw new AccessDeniedException("You are not allowed to delete this comment");
-        }
-
-        commentRepository.delete(comment);
+        throw new AccessDeniedException("Comment deletion is disabled");
     }
 
     private Incident findIncidentOrThrow(Long incidentId) {

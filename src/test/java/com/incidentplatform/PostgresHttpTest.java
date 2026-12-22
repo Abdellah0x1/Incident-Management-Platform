@@ -67,11 +67,16 @@ abstract class PostgresHttpTest {
 
     // Hold the target row until PostgreSQL confirms both HTTP requests are waiting, in order.
     List<Integer> queueOnTeam(int teamId, Callable<Integer> first, Callable<Integer> second) throws Exception {
+        return queueOnRow("select id from teams where id=? for update", teamId, first, second);
+    }
+
+    List<Integer> queueOnRow(String lockSql, long id, Callable<Integer> first, Callable<Integer> second) throws Exception {
         try (var pool = Executors.newFixedThreadPool(2);
              var connection = sql.getDataSource().getConnection();
-             var lock = connection.createStatement()) {
+             var lock = connection.prepareStatement(lockSql)) {
             connection.setAutoCommit(false);
-            lock.execute("select id from teams where id=" + teamId + " for update");
+            lock.setLong(1, id);
+            lock.execute();
             var a = pool.submit(first);
             waitForBlockedTransactions(1);
             var b = pool.submit(second);
