@@ -8,6 +8,10 @@ import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
 import com.incidentplatform.incident.access.IncidentAccessPolicy;
+import com.incidentplatform.incident.access.IncidentCommands;
+import com.incidentplatform.service.entity.Service;
+import com.incidentplatform.team.dto.response.MembershipSummary;
+import com.incidentplatform.team.entity.TeamRole;
 import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
@@ -46,9 +50,11 @@ class IncidentServiceTest {
     private List<Object> publishedEvents;
     private IncidentService incidentService;
     private User currentUser;
+    private final Service service = new Service();
 
     @BeforeEach
     void setUp() {
+        service.setId(301L);
         incidentStore = new HashMap<>();
         userStore = new HashMap<>();
         idSeq = new AtomicLong(1L);
@@ -73,7 +79,7 @@ class IncidentServiceTest {
                         incidentStore.put(inc.getId(), inc);
                         yield inc;
                     }
-                    case "findById" -> Optional.ofNullable(incidentStore.get(args[0]));
+                    case "findById", "findForUpdate" -> Optional.ofNullable(incidentStore.get(args[0]));
                     case "findAll" -> {
                         if (args != null && args.length == 2 && args[0] instanceof Specification<?> && args[1] instanceof Pageable pageable) {
                             List<Incident> all = incidentStore.values().stream().toList();
@@ -94,7 +100,7 @@ class IncidentServiceTest {
                 UserRepository.class.getClassLoader(),
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
-                    case "findForUpdate" -> Optional.ofNullable(userStore.get(args[0]));
+                    case "lockParticipants" -> userStore.values().stream().filter(u -> List.of(args).contains(u.getId())).toList();
                     default -> throw new UnsupportedOperationException(method.getName());
                 }
         );
@@ -102,31 +108,40 @@ class IncidentServiceTest {
         ServiceRepository serviceRepository = (ServiceRepository) Proxy.newProxyInstance(
                 ServiceRepository.class.getClassLoader(),
                 new Class<?>[]{ServiceRepository.class},
-                (proxy, method, args) -> Optional.empty()
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "findForCommand" -> Optional.of(service);
+                    case "operationalTeamIds" -> java.util.Set.of(201L);
+                    default -> throw new UnsupportedOperationException(method.getName());
+                }
         );
 
         AuthUtils authUtils = new AuthUtils(userRepository) {
+            @Override
+            public Long getCurrentUserId() { return currentUser.getId(); }
+
             @Override
             public User getCurrentUser() {
                 return currentUser;
             }
         };
 
+        var access = new IncidentAccessPolicy(incidentRepository, serviceRepository,
+                id -> List.of(new MembershipSummary(201L, "Payments", TeamRole.RESPONDER)));
         incidentService = new IncidentService(
                 incidentRepository,
-                userRepository,
+                new IncidentCommands(incidentRepository, serviceRepository, userRepository, authUtils, access),
                 serviceRepository,
                 new IncidentMapper(),
                 authUtils,
                 publishedEvents::add,
-                new IncidentAccessPolicy(incidentRepository, serviceRepository, id -> List.of())
+                access
         );
     }
 
     @Test
     void createIncidentSetsCreatedByOpenStatusAndPublishesEvent() {
         CreateIncidentRequest req = new CreateIncidentRequest(
-                "DB Outage", "Primary DB unreachable", IncidentSeverity.CRITICAL, null, null
+                "DB Outage", "Primary DB unreachable", IncidentSeverity.CRITICAL, null, 301L
         );
 
         IncidentResponse response = incidentService.createIncident(req);
@@ -144,6 +159,7 @@ class IncidentServiceTest {
     void transitionStatusValidUpdatesStatusTimestampAndPublishesEvent() {
         Incident incident = new Incident();
         incident.setId(1L);
+        incident.setService(service);
         incident.setTitle("Test");
         incident.setSeverity(IncidentSeverity.HIGH);
         incident.setStatus(IncidentStatus.OPEN);
@@ -164,6 +180,7 @@ class IncidentServiceTest {
     void transitionStatusInvalidThrowsConflictException() {
         Incident incident = new Incident();
         incident.setId(1L);
+        incident.setService(service);
         incident.setStatus(IncidentStatus.OPEN);
         incidentStore.put(1L, incident);
 
@@ -177,6 +194,7 @@ class IncidentServiceTest {
     void updateIncidentModifiesProvidedFieldsOnly() {
         Incident incident = new Incident();
         incident.setId(1L);
+        incident.setService(service);
         incident.setTitle("Old Title");
         incident.setDescription("Old Desc");
         incident.setSeverity(IncidentSeverity.LOW);
@@ -208,6 +226,7 @@ class IncidentServiceTest {
 
         Incident incident = new Incident();
         incident.setId(1L);
+        incident.setService(service);
         incident.setStatus(IncidentStatus.OPEN);
         incident.setSeverity(IncidentSeverity.MEDIUM);
         incident.setCreatedBy(currentUser);
@@ -225,6 +244,7 @@ class IncidentServiceTest {
     void searchIncidentsReturnsPagedResults() {
         Incident incident = new Incident();
         incident.setId(1L);
+        incident.setService(service);
         incident.setTitle("DB Latency");
         incident.setSeverity(IncidentSeverity.HIGH);
         incident.setStatus(IncidentStatus.OPEN);

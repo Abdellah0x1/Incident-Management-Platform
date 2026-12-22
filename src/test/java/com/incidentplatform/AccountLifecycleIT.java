@@ -43,7 +43,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 @ActiveProfiles("test")
 @DirtiesContext
 @Sql(statements = "TRUNCATE users, teams, services, sla_rules RESTART IDENTITY CASCADE")
-@Sql({"/fixtures/current.sql", "/fixtures/sla-rules.sql"})
+@Sql({"/fixtures/current.sql", "/fixtures/sla-rules.sql", "/fixtures/incident-ownership.sql"})
 class AccountLifecycleIT {
     private static final String PASSWORD = UUID.randomUUID().toString();
     private static final String COOKIE = "jwtCookie";
@@ -238,7 +238,7 @@ class AccountLifecycleIT {
 
     @Test
     void rejectsInactiveAssignmentsWithoutCreatingPartialWork() {
-        var manager = login("orders");
+        var manager = login("support");
         deactivate(login("operator"), 102).expectStatus().isOk();
         manager.post().uri("/incidents").contentType(APPLICATION_JSON)
                 .body(Map.of("title", "Blocked assignment", "description", "Should roll back",
@@ -252,7 +252,10 @@ class AccountLifecycleIT {
         assertEquals(0, number("select count(*) from activity_logs where entity_type='Incident'"));
         assign(manager, 105).expectStatus().isOk();
         manager.patch().uri("/incidents/401/assign").contentType(APPLICATION_JSON)
-                .body(Map.of()).exchange().expectStatus().isOk().expectBody().jsonPath("$.assignedTo").isEmpty();
+                .body(Map.of()).exchange().expectStatus().isBadRequest();
+        assertEquals(1, number("select count(*) from incidents where id=401 and assigned_to=105"));
+        manager.patch().uri("/incidents/401/assign").contentType(APPLICATION_JSON)
+                .body("{\"assignedToId\":null}").exchange().expectStatus().isOk().expectBody().jsonPath("$.assignedTo").isEmpty();
     }
 
     @Test
@@ -272,7 +275,7 @@ class AccountLifecycleIT {
                 .jsonPath("$.content[0].description").doesNotExist().jsonPath("$.content[0].comments").doesNotExist();
         sql.update("update incidents set status='OPEN' where status='RESOLVED'");
         admin.get().uri(list).exchange().expectStatus().isOk().expectBody().jsonPath("$.totalElements").isEqualTo(5);
-        assign(login("orders"), 105).expectStatus().isOk();
+        assign(login("support"), 105).expectStatus().isOk();
         admin.get().uri(list).exchange().expectStatus().isOk().expectBody().jsonPath("$.totalElements").isEqualTo(4);
         assertEquals(1, number("select count(*) from incidents where status='CLOSED' and assigned_to=102"));
     }
@@ -305,7 +308,7 @@ class AccountLifecycleIT {
     @ValueSource(booleans = {false, true})
     void assignmentAndDeactivationSerializeOnTheTargetRow(boolean assignFirst) throws Exception {
         var admin = login("operator");
-        var manager = login("orders");
+        var manager = login("support");
         Callable<Integer> disable = () -> {
             deactivate(admin, 102).expectStatus().isOk().expectBody()
                     .jsonPath("$.outstandingCount").isEqualTo(assignFirst ? 1 : 0);

@@ -1,6 +1,9 @@
 package com.incidentplatform.incident.dto.request;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.Positive;
+
 public record AssignIncidentRequest(
-        Long assignedToId
+        @JsonProperty(required = true) @Positive Long assignedToId
 ) {
 }

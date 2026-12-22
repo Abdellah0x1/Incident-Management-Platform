@@ -1,13 +1,12 @@
 package com.incidentplatform.incident.service;
 
-import com.incidentplatform.common.Exception.ConflictException;
 import com.incidentplatform.common.Exception.InvalidTransitionException;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.entity.User;
-import com.incidentplatform.identity.repository.UserRepository;
 import com.incidentplatform.incident.access.IncidentAccessPolicy;
+import com.incidentplatform.incident.access.IncidentCommands;
 import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
@@ -40,7 +39,7 @@ import java.time.LocalDateTime;
 public class IncidentService {
 
     private final IncidentRepository incidentRepository;
-    private final UserRepository userRepository;
+    private final IncidentCommands commands;
     private final ServiceRepository serviceRepository;
     private final IncidentMapper mapper;
     private final AuthUtils authUtils;
@@ -54,8 +53,8 @@ public class IncidentService {
 
     @Transactional
     public IncidentResponse createIncident(CreateIncidentRequest request) {
-        User assignee = request.assignedToId() == null ? null : activeAssignee(request.assignedToId());
-        User currentUser = authUtils.getCurrentUser();
+        var creation = commands.create(request.serviceId(), request.assignedToId());
+        User currentUser = creation.actor();
 
         Incident incident = new Incident();
         incident.setTitle(request.title());
@@ -64,10 +63,8 @@ public class IncidentService {
         incident.setStatus(IncidentStatus.OPEN);
         incident.setCreatedBy(currentUser);
 
-        incident.setAssignedTo(assignee);
-        if (request.serviceId() != null) {
-            incident.setService(findServiceOrThrow(request.serviceId()));
-        }
+        incident.setAssignedTo(creation.assignee());
+        incident.setService(creation.service());
 
         Incident saved = incidentRepository.save(incident);
         eventPublisher.publishEvent(new IncidentCreatedEvent(saved, currentUser));
@@ -148,13 +145,14 @@ public class IncidentService {
 
     @Transactional
     public IncidentResponse assignIncident(Long incidentId, Long assignedToId) {
-        Incident incident = findIncidentOrThrow(incidentId);
+        var assignment = commands.assign(incidentId, assignedToId);
+        Incident incident = assignment.incident();
         User previousAssignee = incident.getAssignedTo();
-        User newAssignee = assignedToId != null ? activeAssignee(assignedToId) : null;
+        User newAssignee = assignment.assignee();
         incident.setAssignedTo(newAssignee);
 
         Incident saved = incidentRepository.save(incident);
-        User actor = authUtils.getCurrentUser();
+        User actor = assignment.actor();
         eventPublisher.publishEvent(new IncidentAssignedEvent(saved, previousAssignee, newAssignee, actor));
         return detail(saved, actor);
     }
@@ -188,15 +186,6 @@ public class IncidentService {
     private Incident findIncidentOrThrow(Long incidentId) {
         return incidentRepository.findById(incidentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Incident", "id", incidentId));
-    }
-
-    private User activeAssignee(Long userId) {
-        User user = userRepository.findForUpdate(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
-        if (!user.isActive()) {
-            throw new ConflictException("INACTIVE_ASSIGNEE", "Choose an active assignee");
-        }
-        return user;
     }
 
     private com.incidentplatform.service.entity.Service findServiceOrThrow(Long serviceId) {

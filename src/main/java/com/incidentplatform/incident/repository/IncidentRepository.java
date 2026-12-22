@@ -3,6 +3,8 @@ package com.incidentplatform.incident.repository;
 import com.incidentplatform.incident.dto.response.OutstandingAssignment;
 import com.incidentplatform.incident.entity.Incident;
 import com.incidentplatform.incident.entity.IncidentStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -11,9 +13,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface IncidentRepository extends JpaRepository<Incident, Long>, JpaSpecificationExecutor<Incident> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Incident i where i.id = :id")
+    Optional<Incident> findForUpdate(Long id);
 
     Incident getIncidentById(Long id);
 

@@ -61,7 +61,7 @@ public class IncidentAccessPolicy {
 
     private Set<TeamRole> rolesForIncident(User actor, Incident incident) {
         var service = incident.getService();
-        return rolesFor(actor, service == null ? null : service.getId());
+        return rolesFor(actor.getId(), service == null ? null : service.getId());
     }
 
     public boolean canSubmitReport(User actor) {
@@ -69,7 +69,15 @@ public class IncidentAccessPolicy {
     }
 
     public boolean canCreate(User actor, Long serviceId) {
-        return active(actor) && rolesFor(actor, serviceId).stream().anyMatch(TeamRole::canRespond);
+        return canRespond(actor, serviceId);
+    }
+
+    public boolean canRespond(User user, Long serviceId) {
+        return active(user) && hasResponderRole(user.getId(), serviceId);
+    }
+
+    boolean hasResponderRole(Long userId, Long serviceId) {
+        return rolesFor(userId, serviceId).stream().anyMatch(TeamRole::canRespond);
     }
 
     public boolean canTriageService(User actor, Long serviceId) {
@@ -87,11 +95,11 @@ public class IncidentAccessPolicy {
         return services.mappedServices(teams, query.strip(), stable);
     }
 
-    private Set<TeamRole> rolesFor(User actor, Long serviceId) {
+    private Set<TeamRole> rolesFor(Long userId, Long serviceId) {
         if (serviceId == null) return Set.of();
         var teams = services.operationalTeamIds(serviceId);
         if (teams.isEmpty()) return Set.of();
-        return memberships.forUser(actor.getId()).stream()
+        return memberships.forUser(userId).stream()
                 .filter(m -> teams.contains(m.teamId()))
                 .map(MembershipSummary::teamRole)
                 .collect(Collectors.toSet());

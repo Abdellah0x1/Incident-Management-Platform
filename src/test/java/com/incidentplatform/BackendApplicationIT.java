@@ -46,7 +46,7 @@ import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @DirtiesContext
-@Sql(scripts = {"/fixtures/current.sql", "/fixtures/sla-rules.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(scripts = {"/fixtures/current.sql", "/fixtures/sla-rules.sql", "/fixtures/incident-ownership.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class BackendApplicationIT {
 
     private static final String PASSWORD = "fixture-login-only";
@@ -200,12 +200,19 @@ class BackendApplicationIT {
         }
     }
 
-    // Current behavior only. Invert these assertions as PR 09 closes the write gaps.
+    @Test
+    void unrelatedEmployeeCannotCreateOperationalIncidents() {
+        login("employee").post().uri("/api/incidents").contentType(APPLICATION_JSON)
+                .body(Map.of("title", "Viewer report", "description", "Test", "severity", "HIGH", "serviceId", 301))
+                .exchange().expectStatus().isForbidden();
+        assertEquals(0, sql.queryForObject("select count(*) from incidents where title='Viewer report'", Integer.class));
+    }
+
     @Test
     @Tag("legacy-gap")
-    void viewerCanCurrentlyCreateAnOperationalIncidentAndComment() {
+    void unrelatedEmployeeCanCurrentlyComment() {
         var employee = login("employee");
-        long id = createIncident(employee, "Viewer report");
+        long id = 401;
         employee.post().uri("/api/incidents/{id}/comments", id).contentType(APPLICATION_JSON)
                 .body(Map.of("content", "Employee comment"))
                 .exchange().expectStatus().isCreated();

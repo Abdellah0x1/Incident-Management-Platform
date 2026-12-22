@@ -80,10 +80,9 @@ public class IncidentController {
     }
 
     @PatchMapping("/{id}/assign")
-    @PreAuthorize("hasAnyAuthority('INCIDENT_MANAGER', 'ADMIN')")
     public ResponseEntity<IncidentResponse> assignIncident(
             @PathVariable Long id,
-            @RequestBody AssignIncidentRequest request) {
+            @Valid @RequestBody AssignIncidentRequest request) {
         return ResponseEntity.ok(incidentService.assignIncident(id, request.assignedToId()));
     }
 
