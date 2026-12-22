@@ -28,6 +28,16 @@ public final class IncidentSpecifications {
         return (root, query, cb) -> serviceId == null ? null : cb.equal(root.get("service").get("id"), serviceId);
     }
 
+    public static Specification<Incident> forTeam(Long teamId) {
+        return (root, query, cb) -> {
+            if (teamId == null) return null;
+            var service = root.get("service");
+            var owner = service.get("ownerTeamId");
+            return cb.and(cb.isNotNull(owner), cb.or(cb.equal(owner, teamId),
+                    cb.isMember(teamId, service.get("supportingTeamIds"))));
+        };
+    }
+
     public static Specification<Incident> createdBetween(LocalDateTime from, LocalDateTime to) {
         return (root, query, cb) -> {
             if (from == null && to == null) {

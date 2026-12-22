@@ -266,7 +266,7 @@ class IncidentServiceTest {
         incidentStore.put(1L, incident);
 
         PageResponse<IncidentSummaryResponse> page = incidentService.searchIncidents(
-                IncidentStatus.OPEN, IncidentSeverity.HIGH, null, null, null, null, "db", PageRequest.of(0, 10)
+                IncidentStatus.OPEN, IncidentSeverity.HIGH, null, null, null, null, null, "db", PageRequest.of(0, 10)
         );
 
         assertEquals(1, page.totalElements());

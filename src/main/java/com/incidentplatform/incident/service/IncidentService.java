@@ -1,5 +1,6 @@
 package com.incidentplatform.incident.service;
 
+import com.incidentplatform.common.Exception.ApiException;
 import com.incidentplatform.common.Exception.ConflictException;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
@@ -85,15 +86,18 @@ public class IncidentService {
             IncidentSeverity severity,
             Long assignedToId,
             Long serviceId,
+            Long teamId,
             LocalDateTime from,
             LocalDateTime to,
             String keyword,
             Pageable pageable) {
+        if (teamId != null && teamId <= 0) throw new ApiException("teamId must be positive");
         Specification<Incident> spec = Specification.allOf(
                 IncidentSpecifications.hasStatus(status),
                 IncidentSpecifications.hasSeverity(severity),
                 IncidentSpecifications.assignedTo(assignedToId),
                 IncidentSpecifications.forService(serviceId),
+                IncidentSpecifications.forTeam(teamId),
                 IncidentSpecifications.createdBetween(from, to),
                 IncidentSpecifications.searchKeyword(keyword)
         );

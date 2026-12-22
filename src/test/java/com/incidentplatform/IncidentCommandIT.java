@@ -133,4 +133,61 @@ class IncidentCommandIT extends PostgresHttpTest {
         login("support").post().uri("/incidents/401/comments").contentType(APPLICATION_JSON)
                 .body(Map.of("content", "Investigating")).exchange().expectStatus().isCreated();
     }
+
+    @Test
+    void choicesEnforceActorScopeAndRevalidateStaleCandidates() {
+        var dual = login("dual");
+        var admin = login("operator");
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(102,203,'RESPONDER',103)");
+        for (var path : new String[]{"/incidents/401/assignees", "/incidents/creation-services/301/assignees"}) {
+            admin.get().uri(path).exchange().expectStatus().isForbidden();
+            dual.get().uri(path + "?size=1").exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(2).jsonPath("$.content[0].username").isEqualTo("dual")
+                    .jsonPath("$.content[0].email").doesNotExist();
+            dual.get().uri(path + "?q=SUPP").exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].id").isEqualTo(105);
+        }
+        dual.get().uri("/incidents/402/assignees?serviceId=301").exchange().expectStatus().isForbidden();
+        dual.get().uri("/incidents/creation-services/302/assignees").exchange().expectStatus().isForbidden();
+        sql.update("update users set account_state='INACTIVE' where id=105");
+        dual.get().uri("/incidents/401/assignees?q=supp").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(0);
+        assign(dual, 105).expectStatus().isEqualTo(409).expectBody().jsonPath("$.code").isEqualTo("INACTIVE_ASSIGNEE");
+    }
+
+    @Test
+    void eligibleCandidatesArePagedAfterFiltering() {
+        sql.update("""
+                insert into users(id,username,email,password,role,platform_role,created_at)
+                select n, 'candidate'||n, n||'@example.test','!', 'VIEWER','USER',now() from generate_series(500,600) n
+                """);
+        sql.update("""
+                insert into user_teams(user_id,team_id,team_role,changed_by)
+                select n,201,'RESPONDER',103 from generate_series(500,600) n
+                """);
+        login("dual").get().uri("/incidents/401/assignees?q=CANDIDATE&page=5&size=20").exchange()
+                .expectStatus().isOk().expectBody().jsonPath("$.totalElements").isEqualTo(101)
+                .jsonPath("$.content[0].id").isEqualTo(600);
+    }
+
+    @Test
+    void teamSearchIsPublicAndComposesWithExistingFilters() {
+        var outsider = login("orders");
+        outsider.get().uri("/incidents").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(2);
+        for (int team : new int[]{201,203}) {
+            outsider.get().uri("/incidents?teamId=" + team + "&serviceId=301&q=Checkout&size=1")
+                    .exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].id").isEqualTo(401);
+        }
+        outsider.get().uri("/incidents?teamId=0").exchange().expectStatus().isBadRequest();
+        outsider.get().uri("/incidents?teamId=invalid").exchange().expectStatus().isBadRequest();
+        for (var query : new String[]{"teamId=999", "teamId=203&serviceId=302", "teamId=203&status=CLOSED"}) {
+            outsider.get().uri("/incidents?" + query).exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(0);
+        }
+        sql.update("update services set owner_team_id=null where id=301");
+        outsider.get().uri("/incidents?teamId=203").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(0);
+    }
 }

@@ -5,10 +5,12 @@ import com.incidentplatform.incident.dto.request.AssignIncidentRequest;
 import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.TransitionStatusRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
+import com.incidentplatform.incident.dto.response.AssigneeChoice;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
 import com.incidentplatform.incident.dto.response.IncidentSummaryResponse;
 import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
+import com.incidentplatform.incident.service.IncidentAssigneeService;
 import com.incidentplatform.incident.service.IncidentService;
 import com.incidentplatform.service.dto.response.ServiceChoice;
 import jakarta.validation.Valid;
@@ -29,6 +31,7 @@ import java.time.LocalDateTime;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final IncidentAssigneeService assignees;
 
     @PostMapping
     public ResponseEntity<IncidentResponse> createIncident(@Valid @RequestBody CreateIncidentRequest request) {
@@ -41,12 +44,13 @@ public class IncidentController {
             @RequestParam(required = false) IncidentSeverity severity,
             @RequestParam(required = false) Long assignedToId,
             @RequestParam(required = false) Long serviceId,
+            @RequestParam(required = false) Long teamId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
             @RequestParam(required = false, name = "q") String keyword,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(
-                incidentService.searchIncidents(status, severity, assignedToId, serviceId, from, to, keyword, pageable)
+                incidentService.searchIncidents(status, severity, assignedToId, serviceId, teamId, from, to, keyword, pageable)
         );
     }
 
@@ -55,6 +59,20 @@ public class IncidentController {
             @RequestParam(defaultValue = "") String q,
             @PageableDefault(size = 20) Pageable page) {
         return incidentService.creationServices(q, page);
+    }
+
+    @GetMapping("/creation-services/{serviceId}/assignees")
+    public PageResponse<AssigneeChoice> creationAssignees(
+            @PathVariable Long serviceId, @RequestParam(defaultValue = "") String q,
+            @PageableDefault(size = 20) Pageable page) {
+        return assignees.forCreation(serviceId, q, page);
+    }
+
+    @GetMapping("/{id}/assignees")
+    public PageResponse<AssigneeChoice> incidentAssignees(
+            @PathVariable Long id, @RequestParam(defaultValue = "") String q,
+            @PageableDefault(size = 20) Pageable page) {
+        return assignees.forIncident(id, q, page);
     }
 
     @GetMapping("/{id}")
