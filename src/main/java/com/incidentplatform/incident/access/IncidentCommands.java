@@ -7,6 +7,7 @@ import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.identity.repository.UserRepository;
 import com.incidentplatform.incident.entity.Incident;
+import com.incidentplatform.incident.entity.IncidentStatus;
 import com.incidentplatform.incident.repository.IncidentRepository;
 import com.incidentplatform.service.entity.Service;
 import com.incidentplatform.service.repository.ServiceRepository;
@@ -48,6 +49,26 @@ public class IncidentCommands {
         var actor = auth.getCurrentUser();
         access.requireAction(actor, incident, IncidentAction.ASSIGN);
         return new Assignment(incident, actor, eligibleAssignee(participants, targetId, serviceId));
+    }
+
+    public record Authorized(Incident incident, User actor) {}
+
+    public Authorized require(Long incidentId, IncidentAction action) {
+        var command = lockCommand(incidentId);
+        access.requireAction(command.actor(), command.incident(), action);
+        return command;
+    }
+
+    public Authorized transition(Long incidentId, IncidentStatus target) {
+        var command = lockCommand(incidentId);
+        access.requireTransition(command.actor(), command.incident(), target);
+        return command;
+    }
+
+    private Authorized lockCommand(Long incidentId) {
+        var incident = lockIncident(incidentId);
+        users.findForUpdate(auth.getCurrentUserId());
+        return new Authorized(incident, auth.getCurrentUser());
     }
 
     private Incident lockIncident(Long id) {

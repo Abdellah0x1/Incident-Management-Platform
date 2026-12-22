@@ -1,5 +1,6 @@
 package com.incidentplatform;
 
+import com.incidentplatform.incident.dto.response.IncidentResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -61,5 +62,60 @@ class IncidentCommandIT extends PostgresHttpTest {
         sql.update("update services set owner_team_id=null where id=301");
         create(dual, 105).expectStatus().isForbidden();
         assign(login("support"), 102).expectStatus().isForbidden();
+    }
+
+    private long createWithSla(RestTestClient actor) {
+        var created = create(actor, 105).expectStatus().isCreated().returnResult(IncidentResponse.class).getResponseBody();
+        assertNotNull(created);
+        return created.id();
+    }
+
+    private RestTestClient.ResponseSpec transition(RestTestClient client, long id, String status) {
+        return client.patch().uri("/incidents/{id}/status", id).contentType(APPLICATION_JSON)
+                .body(Map.of("status", status)).exchange();
+    }
+
+    @Test
+    void editsKeepThePrimaryServiceAndRejectMixedTransfersAtomically() {
+        var dual = login("dual");
+        sql.update("update user_teams set team_role='TEAM_LEAD' where user_id=102 and team_id=202");
+        dual.put().uri("/incidents/401").contentType(APPLICATION_JSON)
+                .body(Map.of("title", "Test", "serviceId", 302)).exchange().expectStatus().isEqualTo(409)
+                .expectBody().jsonPath("$.code").isEqualTo("PRIMARY_SERVICE_IMMUTABLE");
+        for (var body : new String[]{"{\"serviceId\":null}", "{\"serviceId\":0}", "{\"status\":\"CLOSED\"}",
+                "{\"assignedToId\":102}", "{\"teamId\":202}", "{\"role\":\"TEAM_LEAD\"}"}) {
+            dual.put().uri("/incidents/401").contentType(APPLICATION_JSON).body(body)
+                    .exchange().expectStatus().isBadRequest();
+        }
+        assertEquals(1, number("select count(*) from incidents where id=401 and title='Checkout timeout' and service_id=301"));
+        assertEquals(0, number("select count(*) from activity_logs"));
+        dual.put().uri("/incidents/401").contentType(APPLICATION_JSON).body(Map.of("title", "Revised"))
+                .exchange().expectStatus().isOk().expectBody().jsonPath("$.serviceId").isEqualTo(301);
+        dual.put().uri("/incidents/401").contentType(APPLICATION_JSON)
+                .body(Map.of("serviceId", 301, "severity", "CRITICAL")).exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.severity").isEqualTo("CRITICAL");
+    }
+
+    @Test
+    void onlyScopedLeadsCanCloseEvenWithLegacyViewerAuthority() {
+        var support = login("support");
+        transition(support, 401, "CLOSED").expectStatus().isForbidden();
+        transition(support, 401, "RESOLVED").expectStatus().isEqualTo(409);
+        transition(support, 401, "UNKNOWN").expectStatus().isBadRequest();
+        var admin = login("operator");
+        transition(admin, 401, "CLOSED").expectStatus().isForbidden();
+        admin.put().uri("/incidents/401").contentType(APPLICATION_JSON).body(Map.of("title", "Spoof"))
+                .exchange().expectStatus().isForbidden();
+        admin.delete().uri("/incidents/401").exchange().expectStatus().isForbidden();
+        var lead = login("dual");
+        lead.delete().uri("/incidents/401").exchange().expectStatus().isForbidden();
+        lead.put().uri("/incidents/402").contentType(APPLICATION_JSON).body(Map.of("serviceId", 301))
+                .exchange().expectStatus().isForbidden();
+        assertEquals(0, number("select count(*) from activity_logs"));
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(104,203,'TEAM_LEAD',103)");
+        long id = createWithSla(lead);
+        var viewer = login("legacy");
+        transition(viewer, id, "CLOSED").expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("CLOSED");
+        transition(viewer, id, "CLOSED").expectStatus().isEqualTo(409);
     }
 }

@@ -25,6 +25,7 @@ import com.incidentplatform.incident.event.IncidentStatusChangedEvent;
 import com.incidentplatform.incident.mapper.IncidentMapper;
 import com.incidentplatform.incident.repository.IncidentRepository;
 import com.incidentplatform.service.repository.ServiceRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
@@ -100,6 +101,7 @@ class IncidentServiceTest {
                 UserRepository.class.getClassLoader(),
                 new Class<?>[]{UserRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
+                    case "findForUpdate" -> Optional.ofNullable(userStore.get(args[0]));
                     case "lockParticipants" -> userStore.values().stream().filter(u -> List.of(args).contains(u.getId())).toList();
                     default -> throw new UnsupportedOperationException(method.getName());
                 }
@@ -130,7 +132,6 @@ class IncidentServiceTest {
         incidentService = new IncidentService(
                 incidentRepository,
                 new IncidentCommands(incidentRepository, serviceRepository, userRepository, authUtils, access),
-                serviceRepository,
                 new IncidentMapper(),
                 authUtils,
                 publishedEvents::add,
@@ -191,6 +192,18 @@ class IncidentServiceTest {
     }
 
     @Test
+    void deniedCloseAndDeletePublishNothing() {
+        var incident = new Incident();
+        incident.setService(service);
+        incidentStore.put(1L, incident);
+        assertThrows(AccessDeniedException.class, () -> incidentService.transitionStatus(1L, IncidentStatus.CLOSED));
+        assertThrows(AccessDeniedException.class, () -> incidentService.deleteIncident(1L));
+        assertEquals(IncidentStatus.OPEN, incidentStore.get(1L).getStatus());
+        assertNull(incident.getClosedAt());
+        assertTrue(publishedEvents.isEmpty());
+    }
+
+    @Test
     void updateIncidentModifiesProvidedFieldsOnly() {
         Incident incident = new Incident();
         incident.setId(1L);
@@ -202,9 +215,10 @@ class IncidentServiceTest {
         incident.setCreatedBy(currentUser);
         incidentStore.put(1L, incident);
 
-        IncidentResponse response = incidentService.updateIncident(
-                1L, new UpdateIncidentRequest("New Title", null, IncidentSeverity.HIGH, null)
-        );
+        var request = new UpdateIncidentRequest();
+        request.setTitle("New Title");
+        request.setSeverity(IncidentSeverity.HIGH);
+        IncidentResponse response = incidentService.updateIncident(1L, request);
 
         assertEquals("New Title", response.title());
         assertEquals("Old Desc", response.description());

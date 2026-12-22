@@ -235,11 +235,10 @@ class BackendApplicationIT {
     }
 
     @Test
-    @Tag("legacy-gap")
-    void ordersManagerCanCurrentlyChangeAPaymentsIncident() {
+    void ordersManagerCannotChangeAPaymentsIncident() {
         var payments = login("dual");
         long id = createIncident(payments, "Payment issue");
-        transition(login("orders"), id, "ACKNOWLEDGED").expectStatus().isOk();
+        transition(login("orders"), id, "ACKNOWLEDGED").expectStatus().isForbidden();
     }
 
     // PR 10 must deny both reads to employees outside the investigation.

@@ -19,5 +19,5 @@ public record CreateIncidentRequest(
 
         @Positive Long assignedToId,
         @NotNull @Positive Long serviceId
-) {
+) implements IncidentRequest {
 }
