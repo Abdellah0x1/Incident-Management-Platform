@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -189,5 +190,60 @@ class IncidentCommandIT extends PostgresHttpTest {
         sql.update("update services set owner_team_id=null where id=301");
         outsider.get().uri("/incidents?teamId=203").exchange().expectStatus().isOk().expectBody()
                 .jsonPath("$.totalElements").isEqualTo(0);
+    }
+
+    @Test
+    void onlyOneConcurrentAcknowledgementCommits() throws Exception {
+        var dual = login("dual");
+        var support = login("support");
+        long id = createWithSla(dual);
+        var results = queueOnRow("select id from incidents where id=? for update", id,
+                () -> status(transition(support, id, "ACKNOWLEDGED")),
+                () -> status(transition(dual, id, "ACKNOWLEDGED")));
+        assertEquals(List.of(200, 409), results);
+        assertEquals(1, number("select count(*) from activity_logs where action='STATUS_CHANGED' and entity_id=" + id));
+        assertEquals(1, number("select count(*) from incidents where status='ACKNOWLEDGED' and acknowledged_at is not null"));
+    }
+
+    @Test
+    void membershipRevocationWinsAgainstWaitingWriteWithSameCookie() throws Exception {
+        var support = login("support");
+        var admin = login("operator");
+        var results = queueOnRow("select id from users where id=? for update", 105,
+                () -> status(admin.delete().uri("/teams/203/members/105").exchange()),
+                () -> status(support.post().uri("/incidents/401/comments").contentType(APPLICATION_JSON)
+                        .body(Map.of("content", "Stale permission")).exchange()));
+        assertEquals(List.of(200, 403), results);
+        assertEquals(0, number("select count(*) from comments where content='Stale permission'"));
+        support.get().uri("/incidents/401/assignees").exchange().expectStatus().isForbidden();
+        assign(login("dual"), 105).expectStatus().isEqualTo(409)
+                .expectBody().jsonPath("$.code").isEqualTo("INELIGIBLE_ASSIGNEE");
+    }
+
+    @Test
+    void ownershipReplacementWinsAgainstWaitingEditWithSameCookie() throws Exception {
+        var admin = login("operator");
+        var dual = login("dual");
+        var results = queueOnRow("select id from services where id=? for update", 301,
+                () -> status(admin.put().uri("/services/301/ownership").contentType(APPLICATION_JSON)
+                        .body(Map.of("ownerTeamId", 202, "supportingTeamIds", List.of())).exchange()),
+                () -> status(dual.put().uri("/incidents/401").contentType(APPLICATION_JSON)
+                        .body(Map.of("title", "Stale edit")).exchange()));
+        assertEquals(List.of(200, 403), results);
+        assertEquals(1, number("select count(*) from incidents where id=401 and title='Checkout timeout'"));
+        assertEquals(0, number("select count(*) from activity_logs where entity_type='Incident'"));
+        transition(dual, 401, "ACKNOWLEDGED").expectStatus().isForbidden();
+    }
+
+    @Test
+    void scopedViewerCanOperateButCannotChangeGlobalSlaRules() {
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(104,203,'RESPONDER',103)");
+        var scoped = login("legacy");
+        long id = createWithSla(scoped);
+        assign(scoped, 104).expectStatus().isOk();
+        transition(scoped, id, "ACKNOWLEDGED").expectStatus().isOk();
+        transition(scoped, id, "CLOSED").expectStatus().isForbidden();
+        scoped.delete().uri("/sla-rules/1").exchange().expectStatus().isForbidden();
+        login("dual").delete().uri("/sla-rules/1").exchange().expectStatus().isForbidden();
     }
 }

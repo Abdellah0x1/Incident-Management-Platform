@@ -1,6 +1,6 @@
 # Service ownership
 
-Each new service has one accountable team and zero or more supporting teams. A payment API might belong to Payments while Orders and Infrastructure help respond. The owner and supporters are separate in the catalog. All three supply the same input to future incident authorization.
+Each new service has one accountable team and zero or more supporting teams. A payment API might belong to Payments while Orders and Infrastructure help respond. The owner and supporters are separate in the catalog. All three supply the same input to incident authorization.
 
 ## Try it locally
 
@@ -55,6 +55,6 @@ Missing or invalid team IDs, repeated supporters and owner/support overlap retur
 - [ServiceTeamLookup](../src/main/java/com/incidentplatform/service/ServiceTeamLookup.java) exposes persisted team IDs for triage and authorization. An unknown service or a service without an owner returns an empty set, even if a partial import added supporters. A team ID alone grants no action. The caller must check the user's current membership.
 - [ServiceOwnershipService](../src/main/java/com/incidentplatform/service/service/ServiceOwnershipService.java) serializes changes to the same service and locks the selected team rows in ascending ID order while validating them. Team deletion takes a conflicting lock. PostgreSQL also enforces both team references and unique service/support pairs. The application rejects owner/support overlap.
 - Page reads use a consistent database snapshot and load supporter IDs in batches. This avoids a separate query per service while keeping service pagination intact.
-- Incident actions still use the legacy checks. PRs 08–10 will consume the service team lookup. Status remains manually controlled until the health calculation work in PR 23.
+- Incident commands check the current service team mapping. Investigation reads remain a separate rollout in PR 10. Status remains manually controlled until the health calculation work in PR 23.
 
 See the [membership guide](team-memberships.md) for scoped team roles and the [HTTP tests](../src/test/java/com/incidentplatform/ServiceOwnershipIT.java) for the permission and concurrency cases.

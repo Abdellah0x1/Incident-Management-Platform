@@ -73,7 +73,7 @@ A payment service can have one accountable team and several supporting teams. Th
 
 ### Incident access decisions
 
-A lead in Payments can close a Payments incident while having read-only access in Orders. The [access policy](src/main/java/com/incidentplatform/incident/access/IncidentAccessPolicy.java) checks the stored primary service and current memberships on each request. [Incident capabilities](docs/incident-access.md) describe what the client can show. Existing routes still use legacy checks until the enforcement work ships.
+A lead in Payments can close a Payments incident while having read-only access in Orders. The [access policy](src/main/java/com/incidentplatform/incident/access/IncidentAccessPolicy.java) checks the stored primary service and current memberships on each request. [Incident capabilities](docs/incident-access.md) describe what the client can show. Every write checks the current team role. A responder on a supporting team can investigate an outage, while closing it requires a lead on an owning or supporting team.
 
 ## Tests
 
@@ -82,6 +82,7 @@ The integration suite starts disposable PostgreSQL databases with Testcontainers
 | Question | Test evidence |
 | --- | --- |
 | Can two admins disable one another concurrently? Do old cookies work after reactivation? | [Account lifecycle and concurrency tests](src/test/java/com/incidentplatform/AccountLifecycleIT.java) |
+| Can an old tab still assign work after a membership change? | [Command authorization and race tests](src/test/java/com/incidentplatform/IncidentCommandIT.java) |
 | Does a failed incident creation leave partial records? | [HTTP workflow and rollback tests](src/test/java/com/incidentplatform/BackendApplicationIT.java) |
 | Does the schema upgrade preserve existing users, memberships, and incident evidence? | [Populated database migration test](src/test/java/com/incidentplatform/PostgresMigrationIT.java) |
 | Can a service change owners while another admin deletes a supporting team? | [Ownership, rollback and concurrency tests](src/test/java/com/incidentplatform/ServiceOwnershipIT.java) |
@@ -112,4 +113,4 @@ On Windows PowerShell, use `.\mvnw.cmd verify`. See [test commands and reports](
 
 ## Current limits
 
-Team membership management is scoped to each team. Incident actions and investigation files still use legacy access checks. The [SLA tests](src/test/java/com/incidentplatform/sla/service/SlaServiceTest.java) also document a timing gap where an action just after its deadline can count as on time until the next scheduled check. Use synthetic data for demonstrations.
+Team membership management is scoped to each team. Incident writes use the current team and service mapping. Investigation reads and file downloads still need the PR 10 access checks. The [SLA tests](src/test/java/com/incidentplatform/sla/service/SlaServiceTest.java) also document a timing gap where an action just after its deadline can count as on time until the next scheduled check. Use synthetic data for demonstrations.
