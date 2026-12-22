@@ -2,8 +2,8 @@ package com.incidentplatform.incident.service;
 
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
-import com.incidentplatform.common.utils.AuthUtils;
-import com.incidentplatform.identity.entity.ROLE;
+import com.incidentplatform.incident.access.IncidentAction;
+import com.incidentplatform.incident.access.IncidentCommands;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.dto.response.AttachmentResponse;
 import com.incidentplatform.incident.entity.Attachment;
@@ -29,12 +29,13 @@ public class AttachmentService {
     private final IncidentRepository incidentRepository;
     private final AttachmentMapper attachmentMapper;
     private final FileStorageService fileStorageService;
-    private final AuthUtils authUtils;
+    private final IncidentCommands commands;
 
     @Transactional
     public AttachmentResponse uploadAttachment(Long incidentId, MultipartFile file) {
-        Incident incident = findIncidentOrThrow(incidentId);
-        User currentUser = authUtils.getCurrentUser();
+        var command = commands.require(incidentId, IncidentAction.UPLOAD_ATTACHMENT);
+        Incident incident = command.incident();
+        User currentUser = command.actor();
 
         String objectKey = fileStorageService.store(file, incidentId);
 
@@ -71,20 +72,8 @@ public class AttachmentService {
         );
     }
 
-    @Transactional
     public void deleteAttachment(Long incidentId, Long attachmentId) {
-        Attachment attachment = findAttachmentForIncidentOrThrow(incidentId, attachmentId);
-
-        User currentUser = authUtils.getCurrentUser();
-        boolean isUploader = attachment.getUploadedBy() != null
-                && attachment.getUploadedBy().getId().equals(currentUser.getId());
-        boolean isAdmin = currentUser.legacyAuthority() == ROLE.ADMIN;
-        if (!isUploader && !isAdmin) {
-            throw new AccessDeniedException("You are not allowed to delete this attachment");
-        }
-
-        fileStorageService.delete(attachment.getFileUrl());
-        attachmentRepository.delete(attachment);
+        throw new AccessDeniedException("Attachment deletion is disabled");
     }
 
     private Incident findIncidentOrThrow(Long incidentId) {

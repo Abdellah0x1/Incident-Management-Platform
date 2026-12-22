@@ -2,7 +2,9 @@ package com.incidentplatform.incident.service;
 
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
-import com.incidentplatform.common.utils.AuthUtils;
+import com.incidentplatform.incident.access.IncidentAction;
+import com.incidentplatform.incident.access.IncidentCommands;
+import static org.mockito.Mockito.*;
 import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
 import com.incidentplatform.identity.entity.User;
@@ -37,6 +39,7 @@ class CommentServiceTest {
     private Map<Long, Incident> incidentStore;
     private List<Object> publishedEvents;
     private User currentUser;
+    private final IncidentCommands commands = mock(IncidentCommands.class);
     private CommentService commentService;
 
     @BeforeEach
@@ -102,12 +105,10 @@ class CommentServiceTest {
                 }
         );
 
-        AuthUtils authUtils = new AuthUtils(null) {
-            @Override
-            public User getCurrentUser() {
-                return currentUser;
-            }
-        };
+        when(commands.require(10L, IncidentAction.COMMENT))
+                .thenReturn(new IncidentCommands.Authorized(incident, currentUser));
+        when(commands.require(999L, IncidentAction.COMMENT))
+                .thenThrow(new ResourceNotFoundException("Incident", "id", 999L));
 
         ApplicationEventPublisher publisher = publishedEvents::add;
 
@@ -115,7 +116,7 @@ class CommentServiceTest {
                 commentRepository,
                 incidentRepository,
                 new CommentMapper(),
-                authUtils,
+                commands,
                 publisher
         );
     }
@@ -141,21 +142,25 @@ class CommentServiceTest {
     }
 
     @Test
-    void deleteCommentEnforcesAuthorOrAdmin() {
+    void deleteCommentDeniedForCreatorAndAdmin() {
         CommentResponse created = commentService.addComment(10L, new CreateCommentRequest("My comment"));
-
-        User otherUser = new User();
-        otherUser.setId(2L);
-        otherUser.setUsername("bob");
-        otherUser.setRole(ROLE.VIEWER);
-        currentUser = otherUser;
 
         assertThrows(AccessDeniedException.class,
                 () -> commentService.deleteComment(10L, created.id()));
+        currentUser.setRole(ROLE.ADMIN);
+        currentUser.setPlatformRole(PlatformRole.ADMIN);
+        assertThrows(AccessDeniedException.class,
+                () -> commentService.deleteComment(10L, created.id()));
+        assertEquals(1, commentStore.size());
+        assertEquals(1, publishedEvents.size());
+    }
 
-        otherUser.setRole(ROLE.ADMIN);
-        otherUser.setPlatformRole(PlatformRole.ADMIN);
-        commentService.deleteComment(10L, created.id());
+    @Test
+    void deniedCommentLeavesNoSideEffects() {
+        doThrow(AccessDeniedException.class).when(commands).require(10L, IncidentAction.COMMENT);
+        assertThrows(AccessDeniedException.class,
+                () -> commentService.addComment(10L, new CreateCommentRequest("Denied")));
+        assertTrue(publishedEvents.isEmpty());
         assertTrue(commentStore.isEmpty());
     }
 }

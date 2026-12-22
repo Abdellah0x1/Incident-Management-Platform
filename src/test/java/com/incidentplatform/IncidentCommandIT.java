@@ -118,4 +118,19 @@ class IncidentCommandIT extends PostgresHttpTest {
         transition(viewer, id, "CLOSED").expectStatus().isOk().expectBody().jsonPath("$.status").isEqualTo("CLOSED");
         transition(viewer, id, "CLOSED").expectStatus().isEqualTo(409);
     }
+
+    @Test
+    void noDeleteBypassForAuthorUploaderLeadOrAdmin() {
+        for (String name : new String[]{"dual", "operator", "support"}) {
+            var client = login(name);
+            client.delete().uri("/incidents/401/comments/501").exchange().expectStatus().isForbidden();
+            client.delete().uri("/incidents/401/attachments/601").exchange().expectStatus().isForbidden();
+        }
+        org.mockito.Mockito.verifyNoInteractions(storage);
+        assertEquals(1, number("select count(*) from attachments where id=601"));
+        assertEquals(1, number("select count(*) from comments where id=501"));
+        assertEquals(0, number("select count(*) from activity_logs"));
+        login("support").post().uri("/incidents/401/comments").contentType(APPLICATION_JSON)
+                .body(Map.of("content", "Investigating")).exchange().expectStatus().isCreated();
+    }
 }

@@ -38,6 +38,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.MULTIPART_FORM_DATA;
@@ -209,18 +210,14 @@ class BackendApplicationIT {
     }
 
     @Test
-    @Tag("legacy-gap")
-    void unrelatedEmployeeCanCurrentlyComment() {
-        var employee = login("employee");
-        long id = 401;
-        employee.post().uri("/api/incidents/{id}/comments", id).contentType(APPLICATION_JSON)
-                .body(Map.of("content", "Employee comment"))
-                .exchange().expectStatus().isCreated();
+    void unrelatedEmployeeCannotComment() {
+        login("employee").post().uri("/api/incidents/401/comments").contentType(APPLICATION_JSON)
+                .body(Map.of("content", "Employee comment")).exchange().expectStatus().isForbidden();
+        assertEquals(0, sql.queryForObject("select count(*) from comments where content='Employee comment'", Integer.class));
     }
 
     @Test
-    @Tag("legacy-gap")
-    void unrelatedViewerCanCurrentlyUploadEvidence() {
+    void uploadRequiresPermissionBeforeStorage() {
         var form = new LinkedMultiValueMap<String, Object>();
         form.add("file", new ByteArrayResource("test evidence".getBytes(UTF_8)) {
             @Override
@@ -228,8 +225,11 @@ class BackendApplicationIT {
                 return "evidence.txt";
             }
         });
-        when(storage.store(any(), eq(401L))).thenReturn("fixtures/upload");
         login("employee").post().uri("/api/incidents/401/attachments")
+                .contentType(MULTIPART_FORM_DATA).body(form).exchange().expectStatus().isForbidden();
+        verifyNoInteractions(storage);
+        when(storage.store(any(), eq(401L))).thenReturn("fixtures/upload");
+        login("support").post().uri("/api/incidents/401/attachments")
                 .contentType(MULTIPART_FORM_DATA).body(form).exchange().expectStatus().isCreated()
                 .expectBody().jsonPath("$.fileName").isEqualTo("evidence.txt");
     }
