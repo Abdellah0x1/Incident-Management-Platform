@@ -1,5 +1,6 @@
 package com.incidentplatform.incident.access;
 
+import com.incidentplatform.common.Exception.InvalidTransitionException;
 import com.incidentplatform.identity.entity.AccountState;
 import com.incidentplatform.identity.entity.PlatformRole;
 import com.incidentplatform.identity.entity.ROLE;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -84,6 +86,49 @@ class IncidentAccessPolicyTest {
             if (leads && state != IncidentStatus.CLOSED) expected.add(CLOSE);
             assertEquals(expected, policy.allowedActions(actor, 401L), state.name());
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "201, RESPONDER, ACKNOWLEDGED",
+            "201, TEAM_LEAD, CLOSED",
+            "203, TEAM_LEAD, CLOSED"
+    })
+    void authorizedTransitionsUseTheLoadedIncident(long team, TeamRole role, IncidentStatus target) {
+        when(memberships.forUser(102L)).thenReturn(List.of(new MembershipSummary(team, "Team", role)));
+        assertDoesNotThrow(() -> policy.requireTransition(actor, incident, target));
+        verifyNoInteractions(incidents);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "203, RESPONDER, CLOSED",
+            "202, TEAM_LEAD, CLOSED",
+            "201, OBSERVER, RESOLVED"
+    })
+    void forbiddenTransitionsTakePrecedenceOverLifecycle(long team, TeamRole role, IncidentStatus target) {
+        when(memberships.forUser(102L)).thenReturn(List.of(new MembershipSummary(team, "Team", role)));
+        assertThrows(AccessDeniedException.class, () -> policy.requireTransition(actor, incident, target));
+    }
+
+    @Test
+    void authorizedResponderCannotSkipInvestigation() {
+        when(memberships.forUser(102L)).thenReturn(List.of(new MembershipSummary(201L, "Payments", TeamRole.RESPONDER)));
+        assertThrows(InvalidTransitionException.class,
+                () -> policy.requireTransition(actor, incident, IncidentStatus.RESOLVED));
+    }
+
+    @Test
+    void guardsUseOnlyActiveMembershipsOnTheStoredService() {
+        when(memberships.forUser(102L)).thenReturn(List.of(
+                new MembershipSummary(203L, "Infrastructure", TeamRole.RESPONDER),
+                new MembershipSummary(202L, "Orders", TeamRole.TEAM_LEAD)));
+        policy.requireAction(actor, incident, EDIT);
+        assertThrows(AccessDeniedException.class, () -> policy.requireTransition(actor, incident, IncidentStatus.CLOSED));
+        incident.setService(null);
+        assertThrows(AccessDeniedException.class, () -> policy.requireAction(actor, incident, ASSIGN));
+        actor.changeState(AccountState.INACTIVE);
+        assertThrows(AccessDeniedException.class, () -> policy.requireAction(actor, incident, READ_SUMMARY));
     }
 
     @Test
