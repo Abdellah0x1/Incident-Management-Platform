@@ -6,10 +6,9 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 
-import static org.springframework.http.MediaType.APPLICATION_JSON;
-
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 class IncidentReadIT extends PostgresHttpTest {
     @BeforeEach
@@ -189,5 +188,83 @@ class IncidentReadIT extends PostgresHttpTest {
         assertEquals(1, number("select count(*) from notifications where user_id=102"));
         login("dual").get().uri("/notifications").exchange().expectStatus().isOk().expectBody()
                 .jsonPath("$.totalElements").isEqualTo(0);
+    }
+
+    @Test
+    void privateMarkersNeverCrossPublicResponsesOrSearch() {
+        sql.update("update comments set content='marker-comment' where id=501");
+        sql.update("update attachments set file_name='marker-file', file_url='marker-storage' where id=601");
+        sql.update("""
+                insert into activity_logs(entity_type,entity_id,action,new_value,timestamp)
+                values ('Incident',401,'COMMENT_ADDED','marker-audit',now())
+                """);
+        sql.update("""
+                insert into notifications(user_id,incident_id,type,title,message,is_read,created_at)
+                values (106,401,'COMMENT_ADDED','marker-title','marker-message',false,now())
+                """);
+        var outsider = login("orders");
+        for (var path : List.of("/incidents", "/incidents/401", "/incidents/401/timeline", "/audit",
+                "/notifications", "/notifications?unreadOnly=true", "/notifications/unread-count")) {
+            var body = outsider.get().uri(path).exchange().expectStatus().isOk()
+                    .expectBody(String.class).returnResult().getResponseBody();
+            assertNotNull(body);
+            assertFalse(body.contains("marker-"), path);
+            assertFalse(body.contains("COMMENT_ADDED"), path);
+            assertFalse(body.contains("@example.test"), path);
+        }
+        outsider.get().uri("/incidents?q=marker").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.totalElements").isEqualTo(0);
+        for (String sort : List.of("comments.content", "attachments.fileName", "createdBy.email")) {
+            outsider.get().uri("/incidents?sort=" + sort + ",asc").exchange().expectStatus().isBadRequest();
+        }
+        var lead = login("dual");
+        lead.get().uri("/incidents/401/comments").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.content[0].content").isEqualTo("marker-comment")
+                .jsonPath("$.content[0].author.email").doesNotHaveJsonPath();
+        lead.get().uri("/incidents/401/attachments").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.content[0].fileName").isEqualTo("marker-file")
+                .jsonPath("$.content[0].fileUrl").doesNotHaveJsonPath()
+                .jsonPath("$.content[0].uploadedBy.email").doesNotHaveJsonPath();
+        lead.put().uri("/incidents/401").contentType(APPLICATION_JSON).body(Map.of("title", "Slow payment"))
+                .exchange().expectStatus().isOk().expectBody().jsonPath("$.investigation.commentCount").isEqualTo(1)
+                .jsonPath("$.createdBy.email").doesNotHaveJsonPath();
+    }
+
+    @Test
+    void sameSessionsFollowMembershipDowngradeAndServiceTransfer() {
+        var support = login("support");
+        var lead = login("dual");
+        var admin = login("operator");
+        var orders = login("orders");
+        sql.update("""
+                insert into activity_logs(entity_type,entity_id,action,timestamp)
+                values ('Incident',401,'CREATED',now())
+                """);
+        for (var eligible : List.of(lead, support)) {
+            eligible.get().uri("/audit/incidents/401").exchange().expectStatus().isOk();
+            eligible.get().uri("/audit").exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(1);
+        }
+        admin.put().uri("/teams/203/members/105").contentType(APPLICATION_JSON)
+                .body(Map.of("teamRole", "OBSERVER")).exchange().expectStatus().isOk();
+        support.get().uri("/audit/incidents/401").exchange().expectStatus().isForbidden();
+        orders.get().uri("/incidents/401/comments").exchange().expectStatus().isForbidden();
+        admin.put().uri("/services/301/ownership").contentType(APPLICATION_JSON)
+                .body(Map.of("ownerTeamId", 202, "supportingTeamIds", List.of())).exchange().expectStatus().isOk();
+        for (var previous : List.of(lead, support)) {
+            previous.get().uri("/audit").exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(0);
+            previous.get().uri("/incidents/401").exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.investigation").doesNotHaveJsonPath();
+            previous.get().uri("/incidents/401/comments").exchange().expectStatus().isForbidden();
+            previous.get().uri("/incidents/401/timeline").exchange().expectStatus().isOk();
+        }
+        orders.get().uri("/incidents/401/comments").exchange().expectStatus().isOk();
+        orders.get().uri("/audit").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(1);
+        sql.update("update services set owner_team_id=null where id=301");
+        orders.get().uri("/audit").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(0);
+        orders.get().uri("/incidents/401/attachments").exchange().expectStatus().isForbidden();
     }
 }

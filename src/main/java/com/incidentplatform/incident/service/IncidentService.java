@@ -38,10 +38,16 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class IncidentService {
+
+    // A caller-controlled association sort can join private collections into public pages.
+    private static final Set<String> PUBLIC_SORTS = Set.of("id", "title", "severity", "status", "createdAt",
+            "updatedAt", "acknowledgedAt", "resolvedAt", "closedAt", "assignedTo.username", "createdBy.username",
+            "service.title");
 
     private final IncidentRepository incidentRepository;
     private final IncidentCommands commands;
@@ -104,6 +110,9 @@ public class IncidentService {
             String keyword,
             Pageable pageable) {
         if (teamId != null && teamId <= 0) throw new ApiException("teamId must be positive");
+        for (var order : pageable.getSort()) {
+            if (!PUBLIC_SORTS.contains(order.getProperty())) throw new ApiException("Unsupported incident sort field");
+        }
         Specification<Incident> spec = Specification.allOf(
                 IncidentSpecifications.hasStatus(status),
                 IncidentSpecifications.hasSeverity(severity),

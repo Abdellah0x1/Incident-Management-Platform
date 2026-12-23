@@ -95,6 +95,7 @@ class BackendApplicationIT {
 
     @Test
     void anonymousReadsAndBadPasswordsAreRejected() {
+        client.get().uri("/api/incidents/401/timeline").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/incidents/401").exchange().expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.message").isEqualTo("Authentication required");
         client.get().uri("/api/users/me").cookie(COOKIE, "malformed").exchange()
