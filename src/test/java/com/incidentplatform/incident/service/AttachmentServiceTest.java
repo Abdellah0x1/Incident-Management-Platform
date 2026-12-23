@@ -15,7 +15,7 @@ import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
 import com.incidentplatform.incident.mapper.AttachmentMapper;
 import com.incidentplatform.incident.repository.AttachmentRepository;
-import com.incidentplatform.incident.repository.IncidentRepository;
+import com.incidentplatform.incident.access.IncidentReads;
 import com.incidentplatform.incident.service.AttachmentService.DownloadedAttachment;
 import com.incidentplatform.incident.storage.FileStorageService;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +41,7 @@ class AttachmentServiceTest {
 
     private Map<Long, Attachment> attachmentStore;
     private Map<String, byte[]> objectStore;
-    private Map<Long, Incident> incidentStore;
+    private final IncidentReads reads = mock(IncidentReads.class);
     private User currentUser;
     private final IncidentCommands commands = mock(IncidentCommands.class);
     private AttachmentService attachmentService;
@@ -50,7 +50,6 @@ class AttachmentServiceTest {
     void setUp() {
         attachmentStore = new HashMap<>();
         objectStore = new HashMap<>();
-        incidentStore = new HashMap<>();
         AtomicLong seq = new AtomicLong(1L);
 
         currentUser = new User();
@@ -65,7 +64,6 @@ class AttachmentServiceTest {
         incident.setSeverity(IncidentSeverity.CRITICAL);
         incident.setStatus(IncidentStatus.OPEN);
         incident.setCreatedBy(currentUser);
-        incidentStore.put(10L, incident);
 
         AttachmentRepository attachmentRepository = (AttachmentRepository) Proxy.newProxyInstance(
                 AttachmentRepository.class.getClassLoader(),
@@ -82,7 +80,8 @@ class AttachmentServiceTest {
                         attachmentStore.put(a.getId(), a);
                         yield a;
                     }
-                    case "findById" -> Optional.ofNullable(attachmentStore.get(args[0]));
+                    case "findByIdAndIncidentId" -> Optional.ofNullable(attachmentStore.get(args[0]))
+                            .filter(a -> a.getIncident().getId().equals(args[1]));
                     case "findByIncidentIdOrderByUploadedAtDesc" -> {
                         Long incId = (Long) args[0];
                         Pageable pageable = (Pageable) args[1];
@@ -96,15 +95,6 @@ class AttachmentServiceTest {
                         attachmentStore.remove(a.getId());
                         yield null;
                     }
-                    default -> throw new UnsupportedOperationException(method.getName());
-                }
-        );
-
-        IncidentRepository incidentRepository = (IncidentRepository) Proxy.newProxyInstance(
-                IncidentRepository.class.getClassLoader(),
-                new Class<?>[]{IncidentRepository.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "findById" -> Optional.ofNullable(incidentStore.get(args[0]));
                     default -> throw new UnsupportedOperationException(method.getName());
                 }
         );
@@ -139,7 +129,7 @@ class AttachmentServiceTest {
 
         attachmentService = new AttachmentService(
                 attachmentRepository,
-                incidentRepository,
+                reads,
                 new AttachmentMapper(),
                 fileStorageService,
                 commands
@@ -162,9 +152,11 @@ class AttachmentServiceTest {
         assertEquals("/api/incidents/10/attachments/" + uploaded.id() + "/download", uploaded.downloadUrl());
 
         PageResponse<AttachmentResponse> page = attachmentService.getAttachments(10L, PageRequest.of(0, 10));
+        verify(reads).require(10L, IncidentAction.READ_ATTACHMENTS);
         assertEquals(1, page.totalElements());
 
         DownloadedAttachment downloaded = attachmentService.downloadAttachment(10L, uploaded.id());
+        verify(reads).require(10L, IncidentAction.DOWNLOAD_ATTACHMENT);
         assertEquals("error.log", downloaded.fileName());
         byte[] content = downloaded.resource().getInputStream().readAllBytes();
         assertEquals("stacktrace line 1", new String(content, StandardCharsets.UTF_8));

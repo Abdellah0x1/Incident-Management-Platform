@@ -10,7 +10,7 @@ import com.incidentplatform.incident.entity.Attachment;
 import com.incidentplatform.incident.entity.Incident;
 import com.incidentplatform.incident.mapper.AttachmentMapper;
 import com.incidentplatform.incident.repository.AttachmentRepository;
-import com.incidentplatform.incident.repository.IncidentRepository;
+import com.incidentplatform.incident.access.IncidentReads;
 import com.incidentplatform.incident.storage.FileStorageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamResource;
@@ -18,6 +18,7 @@ import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -26,7 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class AttachmentService {
 
     private final AttachmentRepository attachmentRepository;
-    private final IncidentRepository incidentRepository;
+    private final IncidentReads reads;
     private final AttachmentMapper attachmentMapper;
     private final FileStorageService fileStorageService;
     private final IncidentCommands commands;
@@ -51,17 +52,18 @@ public class AttachmentService {
         return attachmentMapper.toResponse(saved);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<AttachmentResponse> getAttachments(Long incidentId, Pageable pageable) {
-        findIncidentOrThrow(incidentId);
+        reads.require(incidentId, IncidentAction.READ_ATTACHMENTS);
         return PageResponse.from(
                 attachmentRepository.findByIncidentIdOrderByUploadedAtDesc(incidentId, pageable)
                         .map(attachmentMapper::toResponse)
         );
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public DownloadedAttachment downloadAttachment(Long incidentId, Long attachmentId) {
+        reads.require(incidentId, IncidentAction.DOWNLOAD_ATTACHMENT);
         Attachment attachment = findAttachmentForIncidentOrThrow(incidentId, attachmentId);
         Resource resource = new InputStreamResource(fileStorageService.load(attachment.getFileUrl()));
         return new DownloadedAttachment(
@@ -76,14 +78,9 @@ public class AttachmentService {
         throw new AccessDeniedException("Attachment deletion is disabled");
     }
 
-    private Incident findIncidentOrThrow(Long incidentId) {
-        return incidentRepository.findById(incidentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Incident", "id", incidentId));
-    }
 
     private Attachment findAttachmentForIncidentOrThrow(Long incidentId, Long attachmentId) {
-        return attachmentRepository.findById(attachmentId)
-                .filter(a -> a.getIncident() != null && a.getIncident().getId().equals(incidentId))
+        return attachmentRepository.findByIdAndIncidentId(attachmentId, incidentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Attachment", "id", attachmentId));
     }
 

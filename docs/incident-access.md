@@ -1,6 +1,6 @@
 # Incident access decisions
 
-PR 09 enforces incident writes against the current account, primary service and memberships. The client can display actions from PR 08, but each command rechecks permission. Investigation reads, attachment downloads, audit and notification privacy still need PR 10. Use synthetic data until those read boundaries are in place. Emergency access remains separate.
+PR 10 applies the incident access policy to reads and keeps PR 09 command checks. An active employee can follow an incident without joining its response team. Emergency access remains separate.
 
 ## Reading incident details
 
@@ -15,6 +15,74 @@ PR 09 enforces incident writes against the current account, primary service and 
 The existing state machine allows responders and leads to acknowledge an open incident, investigate an acknowledged incident, resolve an investigation and reopen a resolved incident. A closed incident has no status transitions. The policy grants no deletion or emergency action.
 
 For example, an employee who leads Payments and observes Orders can close an open incident for Payments. On an Orders incident, the same cookie receives only the four public actions unless another team on Orders grants operational access. Platform administration and the legacy global role never add routine incident permissions.
+
+## Public detail and investigation metadata
+
+A signed-in employee can read the description, service information and safe lifecycle history even with no team membership. Keep operational details out of the public title and description. The incident list, detail, comment authors and uploaders use only `id` and `username` for user summaries. Account administration is separate.
+
+Detail and write responses share one contract. A caller allowed to read comments and files receives this additional property. A visible count of zero means the investigation has no items of that kind.
+
+```json
+{
+  "investigation": {
+    "commentCount": 1,
+    "attachmentCount": 0
+  }
+}
+```
+
+The server omits a count when its read action is missing and omits the whole `investigation` property when neither count is visible. It no longer returns top-level `commentCount` or `attachmentCount`. The list never includes these counts. Public search covers title and description. The server rejects sort paths into private collections and user emails.
+
+## Timeline
+
+`GET /api/incidents/401/timeline?page=0&size=20` requires a current session and `READ_PUBLIC_TIMELINE`. The endpoint returns the same content to every active employee, newest first. The backend controls the sort order.
+
+```json
+{
+  "content": [
+    {
+      "type": "STATUS_CHANGED",
+      "timestamp": "2026-12-22T09:05:00",
+      "fromStatus": "OPEN",
+      "toStatus": "ACKNOWLEDGED"
+    },
+    { "type": "CREATED", "timestamp": "2026-12-22T09:00:00" }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 2,
+  "totalPages": 1,
+  "last": true
+}
+```
+
+Creation comes from the incident row exactly once, even when audit history is missing. Only valid lifecycle pairs on matching incident status events contribute additional entries. Missing transitions are never inferred. Comments, files, assignments, identity fields, raw audit values, SLA events and unknown actions do not contribute rows or totals. A private event cannot change the public page boundaries.
+
+## Protected reads
+
+| Endpoint | Required permission |
+| --- | --- |
+| `GET /api/incidents/{id}/comments` | `READ_COMMENTS` |
+| `GET /api/incidents/{id}/attachments` | `READ_ATTACHMENTS` |
+| `GET /api/incidents/{id}/attachments/{attachmentId}/download` | `DOWNLOAD_ATTACHMENT` on the parent and a matching attachment |
+| `GET /api/audit/incidents/{id}` | `READ_AUDIT` |
+| `GET /api/audit` | An authenticated employee receives a page containing only permitted entries. The page can be empty. |
+
+An Orders lead can open a Payments incident and its timeline. Without an operational role on a relevant team, they receive 403 when opening a file there, even for an invented file ID. An authorized Payments responder trying to download a different incident's file receives 404. Both checks happen before storage access. A missing incident returns 404 and unauthenticated requests return 401.
+
+The global audit query includes incident history only for the current owning or supporting responders and leads. Platform administrators independently receive account, membership and ownership events. The data and count queries apply the same filter. Comment audit entries retain event metadata. Historical comment bodies are suppressed and new bodies are no longer copied into audit records.
+
+## Notification visibility
+
+Notifications remain personal to the intended recipient. Comment and assignment messages require current operational access on that incident, both at delivery and when reading the inbox. Public status and SLA notices remain available to their original active recipients. Unclassified and unlinked messages are hidden. Previews use the event label and incident ID, ignoring stored titles and messages.
+
+The same visibility rule applies to `GET /api/notifications` with either value of `unreadOnly`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read` and `PATCH /api/notifications/read-all`. A hidden or foreign ID returns 404. Bulk updates skip hidden rows. Restored access can reveal previously stored notifications again. Messages skipped at delivery are never backfilled.
+
+## Client and rollout notes
+
+PR 12 should load the public activity tab from the timeline endpoint. Use the separate audit endpoint only for callers with `READ_AUDIT`. Read optional counts from `investigation` and hide inaccessible tabs. Clear restricted client data on logout, user changes and permission loss. A new request after a committed membership or ownership change uses the new grants. A previously downloaded copy cannot be recalled.
+
+No schema migration or destructive cleanup is needed. Legacy text can remain in PostgreSQL and backups. API redaction does not erase that data. If a disclosure is suspected, disable the affected route and correct the visibility filter. Reverting to PR 09 would reopen investigation reads. See [PostgreSQL read tests](../src/test/java/com/incidentplatform/IncidentReadIT.java) for the access, pagination and revocation scenarios.
 
 ## Choosing a service for direct creation
 

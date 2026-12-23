@@ -17,7 +17,7 @@ import com.incidentplatform.incident.entity.IncidentStatus;
 import com.incidentplatform.incident.event.CommentAddedEvent;
 import com.incidentplatform.incident.mapper.CommentMapper;
 import com.incidentplatform.incident.repository.CommentRepository;
-import com.incidentplatform.incident.repository.IncidentRepository;
+import com.incidentplatform.incident.access.IncidentReads;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CommentServiceTest {
 
     private Map<Long, Comment> commentStore;
-    private Map<Long, Incident> incidentStore;
+    private final IncidentReads reads = mock(IncidentReads.class);
     private List<Object> publishedEvents;
     private User currentUser;
     private final IncidentCommands commands = mock(IncidentCommands.class);
@@ -45,7 +45,6 @@ class CommentServiceTest {
     @BeforeEach
     void setUp() {
         commentStore = new HashMap<>();
-        incidentStore = new HashMap<>();
         publishedEvents = new ArrayList<>();
         AtomicLong seq = new AtomicLong(1L);
 
@@ -61,7 +60,6 @@ class CommentServiceTest {
         incident.setSeverity(IncidentSeverity.HIGH);
         incident.setStatus(IncidentStatus.OPEN);
         incident.setCreatedBy(currentUser);
-        incidentStore.put(10L, incident);
 
         CommentRepository commentRepository = (CommentRepository) Proxy.newProxyInstance(
                 CommentRepository.class.getClassLoader(),
@@ -96,15 +94,6 @@ class CommentServiceTest {
                 }
         );
 
-        IncidentRepository incidentRepository = (IncidentRepository) Proxy.newProxyInstance(
-                IncidentRepository.class.getClassLoader(),
-                new Class<?>[]{IncidentRepository.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "findById" -> Optional.ofNullable(incidentStore.get(args[0]));
-                    default -> throw new UnsupportedOperationException(method.getName());
-                }
-        );
-
         when(commands.require(10L, IncidentAction.COMMENT))
                 .thenReturn(new IncidentCommands.Authorized(incident, currentUser));
         when(commands.require(999L, IncidentAction.COMMENT))
@@ -114,7 +103,7 @@ class CommentServiceTest {
 
         commentService = new CommentService(
                 commentRepository,
-                incidentRepository,
+                reads,
                 new CommentMapper(),
                 commands,
                 publisher
@@ -132,6 +121,7 @@ class CommentServiceTest {
         assertInstanceOf(CommentAddedEvent.class, publishedEvents.get(0));
 
         PageResponse<CommentResponse> page = commentService.getComments(10L, PageRequest.of(0, 10));
+        verify(reads).require(10L, IncidentAction.READ_COMMENTS);
         assertEquals(1, page.totalElements());
     }
 

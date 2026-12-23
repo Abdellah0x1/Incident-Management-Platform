@@ -75,6 +75,7 @@ class TeamMembershipIT extends PostgresHttpTest {
                 insert into activity_logs(actor_id, entity_type, entity_id, action, timestamp)
                 values (102, 'Incident', 401, 'CREATED', now())
                 """);
+        sql.update("update services set owner_team_id=201 where id=301");
         String path = "/teams/201/members/101";
         lead.post().uri(path).exchange().expectStatus().isOk().expectBody()
                 .jsonPath("$.members[1].teamRole").isEqualTo("OBSERVER");
@@ -97,7 +98,7 @@ class TeamMembershipIT extends PostgresHttpTest {
         lead.get().uri("/audit").exchange().expectStatus().isOk().expectBody()
                 .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].action").isEqualTo("CREATED");
         login("operator").get().uri("/audit").exchange().expectStatus().isOk().expectBody()
-                .jsonPath("$.totalElements").isEqualTo(4).jsonPath("$.content[0].action").isEqualTo("MEMBER_REMOVED");
+                .jsonPath("$.totalElements").isEqualTo(3).jsonPath("$.content[0].action").isEqualTo("MEMBER_REMOVED");
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
 import com.incidentplatform.incident.dto.response.IncidentSummaryResponse;
+import com.incidentplatform.incident.dto.response.InvestigationSummary;
 import com.incidentplatform.incident.entity.Incident;
 import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
@@ -21,6 +22,8 @@ import com.incidentplatform.incident.event.IncidentCreatedEvent;
 import com.incidentplatform.incident.event.IncidentStatusChangedEvent;
 import com.incidentplatform.incident.event.IncidentUpdatedEvent;
 import com.incidentplatform.incident.mapper.IncidentMapper;
+import com.incidentplatform.incident.repository.AttachmentRepository;
+import com.incidentplatform.incident.repository.CommentRepository;
 import com.incidentplatform.incident.repository.IncidentRepository;
 import com.incidentplatform.incident.spec.IncidentSpecifications;
 import com.incidentplatform.service.dto.response.ServiceChoice;
@@ -31,13 +34,20 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class IncidentService {
+
+    // A caller-controlled association sort can join private collections into public pages.
+    private static final Set<String> PUBLIC_SORTS = Set.of("id", "title", "severity", "status", "createdAt",
+            "updatedAt", "acknowledgedAt", "resolvedAt", "closedAt", "assignedTo.username", "createdBy.username",
+            "service.title");
 
     private final IncidentRepository incidentRepository;
     private final IncidentCommands commands;
@@ -45,6 +55,8 @@ public class IncidentService {
     private final AuthUtils authUtils;
     private final ApplicationEventPublisher eventPublisher;
     private final IncidentAccessPolicy access;
+    private final CommentRepository comments;
+    private final AttachmentRepository attachments;
 
     @Transactional(readOnly = true)
     public PageResponse<ServiceChoice> creationServices(String query, Pageable page) {
@@ -71,13 +83,19 @@ public class IncidentService {
         return detail(saved, currentUser);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public IncidentResponse getIncident(Long incidentId) {
         return detail(findIncidentOrThrow(incidentId), authUtils.getCurrentUser());
     }
 
     private IncidentResponse detail(Incident incident, User actor) {
-        return mapper.toResponse(incident, null, access.allowedActions(actor, incident.getId()));
+        var id = incident.getId();
+        var actions = access.allowedActions(actor, id);
+        Long commentCount = actions.contains(IncidentAction.READ_COMMENTS) ? comments.countByIncidentId(id) : null;
+        Long fileCount = actions.contains(IncidentAction.READ_ATTACHMENTS) ? attachments.countByIncidentId(id) : null;
+        var investigation = commentCount == null && fileCount == null
+                ? null : new InvestigationSummary(commentCount, fileCount);
+        return mapper.toResponse(incident, null, investigation, actions);
     }
 
     @Transactional(readOnly = true)
@@ -92,6 +110,9 @@ public class IncidentService {
             String keyword,
             Pageable pageable) {
         if (teamId != null && teamId <= 0) throw new ApiException("teamId must be positive");
+        for (var order : pageable.getSort()) {
+            if (!PUBLIC_SORTS.contains(order.getProperty())) throw new ApiException("Unsupported incident sort field");
+        }
         Specification<Incident> spec = Specification.allOf(
                 IncidentSpecifications.hasStatus(status),
                 IncidentSpecifications.hasSeverity(severity),

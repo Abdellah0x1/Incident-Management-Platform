@@ -208,15 +208,19 @@ class AccountLifecycleIT {
                 .expectBody().jsonPath("$.content[0].id").isEqualTo(102);
         manager.get().uri("/incidents/401").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.createdBy.username").isEqualTo("dual");
-        manager.get().uri("/incidents/401/comments").exchange().expectStatus().isOk()
+        manager.get().uri("/incidents/401/comments").exchange().expectStatus().isForbidden();
+        var support = login("support");
+        support.get().uri("/incidents/401/comments").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.content[0].author.username").isEqualTo("dual");
-        manager.get().uri("/incidents/401/attachments").exchange().expectStatus().isOk()
+        support.get().uri("/incidents/401/attachments").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.content[0].uploadedBy.username").isEqualTo("dual");
-        manager.get().uri("/audit?size=1").exchange().expectStatus().isOk()
+        manager.get().uri("/audit").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.totalElements").isEqualTo(0);
+        support.get().uri("/audit?size=1").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.totalElements").isEqualTo(1)
                 .jsonPath("$.content[0].actorUsername").isEqualTo("dual");
         admin.get().uri("/audit").exchange().expectStatus().isOk()
-                .expectBody().jsonPath("$.totalElements").isEqualTo(2)
+                .expectBody().jsonPath("$.totalElements").isEqualTo(1)
                 .jsonPath("$.content[0].action").isEqualTo("USER_DEACTIVATED")
                 .jsonPath("$.content[0].actorId").isEqualTo(103)
                 .jsonPath("$.content[0].oldValue").isEqualTo("ACTIVE")

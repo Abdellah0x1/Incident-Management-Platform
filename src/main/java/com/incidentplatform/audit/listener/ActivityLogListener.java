@@ -60,7 +60,7 @@ public class ActivityLogListener {
 
     @EventListener
     public void onCommentAdded(CommentAddedEvent event) {
-        saveLog(event.actor(), "COMMENT_ADDED", event.incident().getId(), null, event.comment().getContent());
+        saveLog(event.actor(), "COMMENT_ADDED", event.incident().getId(), null, null);
     }
 
     @EventListener

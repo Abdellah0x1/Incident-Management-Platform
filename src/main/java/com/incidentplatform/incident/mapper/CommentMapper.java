@@ -12,7 +12,7 @@ public class CommentMapper {
     public CommentResponse toResponse(Comment comment) {
         User author = comment.getAuthor();
         UserSummary authorSummary = author != null
-                ? new UserSummary(author.getId(), author.getUsername(), author.getEmail())
+                ? new UserSummary(author.getId(), author.getUsername())
                 : null;
 
         return new CommentResponse(

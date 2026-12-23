@@ -95,6 +95,7 @@ class BackendApplicationIT {
 
     @Test
     void anonymousReadsAndBadPasswordsAreRejected() {
+        client.get().uri("/api/incidents/401/timeline").exchange().expectStatus().isUnauthorized();
         client.get().uri("/api/incidents/401").exchange().expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.message").isEqualTo("Authentication required");
         client.get().uri("/api/users/me").cookie(COOKIE, "malformed").exchange()
@@ -150,7 +151,8 @@ class BackendApplicationIT {
         transition(viewer, 401, "ACKNOWLEDGED").expectStatus().isForbidden();
         assertEquals("OPEN", sql.queryForObject("SELECT status FROM incidents WHERE id = 401", String.class));
         viewer.get().uri("/api/audit/incidents/401").exchange().expectStatus().isForbidden();
-        login("operator").get().uri("/api/audit/incidents/401").exchange().expectStatus().isOk();
+        login("operator").get().uri("/api/audit/incidents/401").exchange().expectStatus().isForbidden();
+        login("dual").get().uri("/api/audit/incidents/401").exchange().expectStatus().isOk();
     }
 
     @Test
@@ -241,11 +243,19 @@ class BackendApplicationIT {
         transition(login("orders"), id, "ACKNOWLEDGED").expectStatus().isForbidden();
     }
 
-    // PR 10 must deny both reads to employees outside the investigation.
     @Test
-    @Tag("legacy-gap")
-    void unrelatedViewerCanCurrentlyReadPrivateEvidence() {
+    void unrelatedViewerCannotReadPrivateEvidence() {
         var viewer = login("employee");
+        viewer.get().uri("/api/incidents/401/comments").exchange().expectStatus().isForbidden();
+        viewer.get().uri("/api/incidents/401/attachments").exchange().expectStatus().isForbidden();
+        viewer.get().uri("/api/incidents/401/attachments/601/download").exchange().expectStatus().isForbidden()
+                .expectHeader().doesNotExist("Content-Disposition");
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void supportingResponderCanReadEvidence() {
+        var viewer = login("support");
         viewer.get().uri("/api/incidents/401/comments").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.content[0].content").isEqualTo("Private investigation note");
         byte[] trace = "private trace!".getBytes(UTF_8);
