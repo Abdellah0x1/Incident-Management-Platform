@@ -13,5 +13,7 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long> {
 
     Optional<Attachment> findByIdAndIncidentId(Long id, Long incidentId);
 
+    long countByIncidentId(Long incidentId);
+
     Page<Attachment> findByIncidentIdOrderByUploadedAtDesc(Long incidentId, Pageable pageable);
 }

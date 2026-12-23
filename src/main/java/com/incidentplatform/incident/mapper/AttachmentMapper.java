@@ -12,7 +12,7 @@ public class AttachmentMapper {
     public AttachmentResponse toResponse(Attachment attachment) {
         User uploader = attachment.getUploadedBy();
         UserSummary uploadedBy = uploader != null
-                ? new UserSummary(uploader.getId(), uploader.getUsername(), uploader.getEmail())
+                ? new UserSummary(uploader.getId(), uploader.getUsername())
                 : null;
 
         Long incidentId = attachment.getIncident().getId();

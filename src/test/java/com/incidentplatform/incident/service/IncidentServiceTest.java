@@ -23,6 +23,8 @@ import com.incidentplatform.incident.event.IncidentAssignedEvent;
 import com.incidentplatform.incident.event.IncidentCreatedEvent;
 import com.incidentplatform.incident.event.IncidentStatusChangedEvent;
 import com.incidentplatform.incident.mapper.IncidentMapper;
+import com.incidentplatform.incident.repository.AttachmentRepository;
+import com.incidentplatform.incident.repository.CommentRepository;
 import com.incidentplatform.incident.repository.IncidentRepository;
 import com.incidentplatform.service.repository.ServiceRepository;
 import org.springframework.security.access.AccessDeniedException;
@@ -42,6 +44,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 class IncidentServiceTest {
 
@@ -51,6 +55,8 @@ class IncidentServiceTest {
     private List<Object> publishedEvents;
     private IncidentService incidentService;
     private User currentUser;
+    private final CommentRepository comments = mock(CommentRepository.class);
+    private final AttachmentRepository attachments = mock(AttachmentRepository.class);
     private final Service service = new Service();
 
     @BeforeEach
@@ -135,8 +141,17 @@ class IncidentServiceTest {
                 new IncidentMapper(),
                 authUtils,
                 publishedEvents::add,
-                access
+                access, comments, attachments
         );
+    }
+
+    @Test
+    void publicDetailSkipsBothEvidenceRepositories() {
+        var incident = new Incident();
+        incident.setId(1L);
+        incidentStore.put(1L, incident);
+        assertNull(incidentService.getIncident(1L).investigation());
+        verifyNoInteractions(comments, attachments);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.access.IncidentAction;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
 import com.incidentplatform.incident.dto.response.IncidentSummaryResponse;
+import com.incidentplatform.incident.dto.response.InvestigationSummary;
 import com.incidentplatform.incident.dto.response.UserSummary;
 import com.incidentplatform.incident.entity.Incident;
 import com.incidentplatform.sla.dto.response.SlaStatusResponse;
@@ -14,7 +15,8 @@ import java.util.Set;
 @Component
 public class IncidentMapper {
 
-    public IncidentResponse toResponse(Incident incident, SlaStatusResponse sla, Set<IncidentAction> actions) {
+    public IncidentResponse toResponse(Incident incident, SlaStatusResponse sla,
+                                       InvestigationSummary investigation, Set<IncidentAction> actions) {
         return new IncidentResponse(
                 incident.getId(),
                 incident.getTitle(),
@@ -30,8 +32,7 @@ public class IncidentMapper {
                 incident.getAcknowledgedAt(),
                 incident.getResolvedAt(),
                 incident.getClosedAt(),
-                incident.getComments() != null ? incident.getComments().size() : 0,
-                incident.getAttachments() != null ? incident.getAttachments().size() : 0,
+                investigation,
                 sla,
                 actions
         );
@@ -53,6 +54,6 @@ public class IncidentMapper {
         if (user == null) {
             return null;
         }
-        return new UserSummary(user.getId(), user.getUsername(), user.getEmail());
+        return new UserSummary(user.getId(), user.getUsername());
     }
 }

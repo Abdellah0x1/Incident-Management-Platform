@@ -37,4 +37,24 @@ class IncidentReadIT extends PostgresHttpTest {
         support.get().uri("/incidents/401/comments").exchange().expectStatus().isForbidden();
         verifyNoInteractions(storage);
     }
+
+    @Test
+    void privateCountsAreAbsentForOutsidersAndZeroIsPreservedForResponders() {
+        var outsider = login("orders");
+        outsider.get().uri("/incidents/401").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.description").isEqualTo("Card payment is slow")
+                .jsonPath("$.createdBy.email").doesNotHaveJsonPath()
+                .jsonPath("$.investigation").doesNotHaveJsonPath()
+                .jsonPath("$.commentCount").doesNotHaveJsonPath()
+                .jsonPath("$.attachmentCount").doesNotHaveJsonPath();
+        outsider.get().uri("/incidents?q=Card").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.content[0].id").isEqualTo(401)
+                .jsonPath("$.content[0].createdBy.email").doesNotHaveJsonPath();
+        outsider.get().uri("/incidents/403").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.investigation.commentCount").isEqualTo(0)
+                .jsonPath("$.investigation.attachmentCount").isEqualTo(0);
+        login("support").get().uri("/incidents/401").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.investigation.commentCount").isEqualTo(1)
+                .jsonPath("$.investigation.attachmentCount").isEqualTo(1);
+    }
 }

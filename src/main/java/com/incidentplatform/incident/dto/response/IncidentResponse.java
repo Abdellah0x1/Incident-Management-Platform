@@ -1,5 +1,6 @@
 package com.incidentplatform.incident.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.incidentplatform.incident.access.IncidentAction;
 import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
@@ -23,8 +24,7 @@ public record IncidentResponse(
         LocalDateTime acknowledgedAt,
         LocalDateTime resolvedAt,
         LocalDateTime closedAt,
-        int commentCount,
-        int attachmentCount,
+        @JsonInclude(JsonInclude.Include.NON_NULL) InvestigationSummary investigation,
         SlaStatusResponse sla,
         Set<IncidentAction> allowedActions
 ) {
