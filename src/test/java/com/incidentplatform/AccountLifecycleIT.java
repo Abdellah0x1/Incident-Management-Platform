@@ -208,9 +208,11 @@ class AccountLifecycleIT {
                 .expectBody().jsonPath("$.content[0].id").isEqualTo(102);
         manager.get().uri("/incidents/401").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.createdBy.username").isEqualTo("dual");
-        manager.get().uri("/incidents/401/comments").exchange().expectStatus().isOk()
+        manager.get().uri("/incidents/401/comments").exchange().expectStatus().isForbidden();
+        var support = login("support");
+        support.get().uri("/incidents/401/comments").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.content[0].author.username").isEqualTo("dual");
-        manager.get().uri("/incidents/401/attachments").exchange().expectStatus().isOk()
+        support.get().uri("/incidents/401/attachments").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.content[0].uploadedBy.username").isEqualTo("dual");
         manager.get().uri("/audit?size=1").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.totalElements").isEqualTo(1)

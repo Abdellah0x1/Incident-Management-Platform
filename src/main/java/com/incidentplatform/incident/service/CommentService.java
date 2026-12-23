@@ -1,6 +1,5 @@
 package com.incidentplatform.incident.service;
 
-import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.incident.access.IncidentAction;
 import com.incidentplatform.incident.access.IncidentCommands;
@@ -12,12 +11,13 @@ import com.incidentplatform.incident.entity.Incident;
 import com.incidentplatform.incident.event.CommentAddedEvent;
 import com.incidentplatform.incident.mapper.CommentMapper;
 import com.incidentplatform.incident.repository.CommentRepository;
-import com.incidentplatform.incident.repository.IncidentRepository;
+import com.incidentplatform.incident.access.IncidentReads;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CommentService {
 
     private final CommentRepository commentRepository;
-    private final IncidentRepository incidentRepository;
+    private final IncidentReads reads;
     private final CommentMapper commentMapper;
     private final IncidentCommands commands;
     private final ApplicationEventPublisher eventPublisher;
@@ -46,9 +46,9 @@ public class CommentService {
         return commentMapper.toResponse(saved);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CommentResponse> getComments(Long incidentId, Pageable pageable) {
-        findIncidentOrThrow(incidentId);
+        reads.require(incidentId, IncidentAction.READ_COMMENTS);
         return PageResponse.from(
                 commentRepository.findByIncidentIdOrderByCreatedAtDesc(incidentId, pageable)
                         .map(commentMapper::toResponse)
@@ -57,10 +57,5 @@ public class CommentService {
 
     public void deleteComment(Long incidentId, Long commentId) {
         throw new AccessDeniedException("Comment deletion is disabled");
-    }
-
-    private Incident findIncidentOrThrow(Long incidentId) {
-        return incidentRepository.findById(incidentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Incident", "id", incidentId));
     }
 }

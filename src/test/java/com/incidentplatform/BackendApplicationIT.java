@@ -241,11 +241,19 @@ class BackendApplicationIT {
         transition(login("orders"), id, "ACKNOWLEDGED").expectStatus().isForbidden();
     }
 
-    // PR 10 must deny both reads to employees outside the investigation.
     @Test
-    @Tag("legacy-gap")
-    void unrelatedViewerCanCurrentlyReadPrivateEvidence() {
+    void unrelatedViewerCannotReadPrivateEvidence() {
         var viewer = login("employee");
+        viewer.get().uri("/api/incidents/401/comments").exchange().expectStatus().isForbidden();
+        viewer.get().uri("/api/incidents/401/attachments").exchange().expectStatus().isForbidden();
+        viewer.get().uri("/api/incidents/401/attachments/601/download").exchange().expectStatus().isForbidden()
+                .expectHeader().doesNotExist("Content-Disposition");
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void supportingResponderCanReadEvidence() {
+        var viewer = login("support");
         viewer.get().uri("/api/incidents/401/comments").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.content[0].content").isEqualTo("Private investigation note");
         byte[] trace = "private trace!".getBytes(UTF_8);
