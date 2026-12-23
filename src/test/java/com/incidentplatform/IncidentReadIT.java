@@ -138,4 +138,56 @@ class IncidentReadIT extends PostgresHttpTest {
                 .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].type").isEqualTo("CREATED");
         outsider.get().uri("/incidents/999/timeline").exchange().expectStatus().isNotFound();
     }
+
+    @Test
+    void notificationsUseCurrentRecipientScopeIncludingCountsAndReadOperations() {
+        sql.update("""
+                insert into notifications(id,user_id,incident_id,type,title,message,is_read,created_at) values
+                (801,105,401,'COMMENT_ADDED','private-title','private-body',false,now()),
+                (802,105,401,'STATUS_CHANGED','private-title','private-body',false,now()),
+                (803,105,403,'INCIDENT_ASSIGNED','private-title','private-body',false,now()),
+                (804,102,401,'COMMENT_ADDED','private-title','private-body',false,now()),
+                (805,105,null,'SYSTEM_ALERT','private-title','private-body',false,now()),
+                (806,105,401,'INCIDENT_CREATED','private-title','private-body',false,now())
+                """);
+        var support = login("support");
+        support.get().uri("/notifications?size=1").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(3).jsonPath("$.content[0].id").isEqualTo(806);
+        support.patch().uri("/notifications/804/read").exchange().expectStatus().isNotFound();
+        support.patch().uri("/notifications/806/read").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.title").isEqualTo("New incident assigned");
+        support.get().uri("/notifications/unread-count").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.unreadCount").isEqualTo(2);
+        login("operator").delete().uri("/teams/203/members/105").exchange().expectStatus().isOk();
+        for (var path : List.of("/notifications", "/notifications?unreadOnly=true")) {
+            support.get().uri(path).exchange().expectStatus().isOk().expectBody()
+                    .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].id").isEqualTo(802)
+                    .jsonPath("$.content[0].title").isEqualTo("Incident status updated")
+                    .jsonPath("$.content[0].message").isEqualTo("Incident status updated · Incident #401");
+        }
+        support.get().uri("/notifications/unread-count").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.unreadCount").isEqualTo(1);
+        support.patch().uri("/notifications/801/read").exchange().expectStatus().isNotFound();
+        support.patch().uri("/notifications/read-all").exchange().expectStatus().isOk();
+        assertEquals(2, number("select count(*) from notifications where is_read"));
+        assertEquals(0, number("select count(*) from notifications where is_read and id not in (802,806)"));
+        support.get().uri("/notifications/unread-count").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.unreadCount").isEqualTo(0);
+    }
+
+    @Test
+    void commentDeliveryChecksTheRecipientAndDeduplicatesParticipants() {
+        sql.update("update incidents set assigned_to=102 where id=401");
+        var support = login("support");
+        support.post().uri("/incidents/401/comments").contentType(APPLICATION_JSON)
+                .body(Map.of("content", "private-note")).exchange().expectStatus().isCreated();
+        assertEquals(1, number("select count(*) from notifications where user_id=102 and type='COMMENT_ADDED'"));
+        assertEquals(0, number("select count(*) from notifications where message like '%private-note%'"));
+        login("operator").delete().uri("/teams/201/members/102").exchange().expectStatus().isOk();
+        support.post().uri("/incidents/401/comments").contentType(APPLICATION_JSON)
+                .body(Map.of("content", "second note")).exchange().expectStatus().isCreated();
+        assertEquals(1, number("select count(*) from notifications where user_id=102"));
+        login("dual").get().uri("/notifications").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(0);
+    }
 }

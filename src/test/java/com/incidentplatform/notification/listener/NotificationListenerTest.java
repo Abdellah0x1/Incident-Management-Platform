@@ -1,6 +1,8 @@
 package com.incidentplatform.notification.listener;
 
 import com.incidentplatform.identity.entity.User;
+import com.incidentplatform.incident.access.IncidentAccessPolicy;
+import com.incidentplatform.incident.access.IncidentAction;
 import com.incidentplatform.incident.entity.Incident;
 import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
@@ -18,11 +20,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class NotificationListenerTest {
 
     private List<Notification> savedNotifications;
     private NotificationListener listener;
+    private final IncidentAccessPolicy access = mock(IncidentAccessPolicy.class);
     private User actor;
     private User assignee;
 
@@ -42,7 +46,7 @@ class NotificationListenerTest {
                 }
         );
 
-        listener = new NotificationListener(repo);
+        listener = new NotificationListener(repo, access);
 
         actor = new User();
         actor.setId(1L);
@@ -51,6 +55,8 @@ class NotificationListenerTest {
         assignee = new User();
         assignee.setId(2L);
         assignee.setUsername("bob");
+        when(access.allows(assignee, IncidentAction.ASSIGN, 10L)).thenReturn(true);
+        when(access.allows(assignee, IncidentAction.READ_SUMMARY, 10L)).thenReturn(true);
     }
 
     @Test
@@ -69,6 +75,7 @@ class NotificationListenerTest {
         assertEquals(assignee, n.getUser());
         assertEquals(NotificationType.INCIDENT_CREATED, n.getType());
         assertFalse(n.isRead());
+        assertFalse(n.getMessage().contains(incident.getTitle()));
     }
 
     @Test
