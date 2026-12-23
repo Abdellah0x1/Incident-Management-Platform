@@ -150,7 +150,8 @@ class BackendApplicationIT {
         transition(viewer, 401, "ACKNOWLEDGED").expectStatus().isForbidden();
         assertEquals("OPEN", sql.queryForObject("SELECT status FROM incidents WHERE id = 401", String.class));
         viewer.get().uri("/api/audit/incidents/401").exchange().expectStatus().isForbidden();
-        login("operator").get().uri("/api/audit/incidents/401").exchange().expectStatus().isOk();
+        login("operator").get().uri("/api/audit/incidents/401").exchange().expectStatus().isForbidden();
+        login("dual").get().uri("/api/audit/incidents/401").exchange().expectStatus().isOk();
     }
 
     @Test

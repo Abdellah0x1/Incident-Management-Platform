@@ -4,6 +4,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,5 +59,43 @@ class IncidentReadIT extends PostgresHttpTest {
         login("support").get().uri("/incidents/401").exchange().expectStatus().isOk().expectBody()
                 .jsonPath("$.investigation.commentCount").isEqualTo(1)
                 .jsonPath("$.investigation.attachmentCount").isEqualTo(1);
+    }
+
+    @Test
+    void auditFiltersBeforePagingAndRedactsBothHistoricalValues() {
+        sql.update("""
+                insert into activity_logs(entity_type,entity_id,action,old_value,new_value,timestamp) values
+                ('Incident',401,'CREATED',null,'First',now()),
+                ('Incident',403,'CREATED',null,'Order only',now()),
+                ('Incident',401,'COMMENT_ADDED','private-old','private-new',now()),
+                ('User',102,'USER_REACTIVATED','INACTIVE','ACTIVE',now()),
+                ('Incident',402,'CREATED',null,'No service',now()),
+                ('Incident',999,'CREATED',null,'Missing',now())
+                """);
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(102,203,'RESPONDER',103)");
+        var dual = login("dual");
+        dual.get().uri("/audit?size=1").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(2).jsonPath("$.totalPages").isEqualTo(2)
+                .jsonPath("$.content[0].action").isEqualTo("COMMENT_ADDED")
+                .jsonPath("$.content[0].oldValue").isEmpty().jsonPath("$.content[0].newValue").isEmpty();
+        dual.get().uri("/audit?size=1&page=1").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.content[0].newValue").isEqualTo("First").jsonPath("$.last").isEqualTo(true);
+        dual.get().uri("/audit/incidents/403").exchange().expectStatus().isForbidden();
+        var admin = login("operator");
+        admin.get().uri("/audit").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].entityType").isEqualTo("User");
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(103,203,'RESPONDER',103)");
+        admin.get().uri("/audit").exchange().expectStatus().isOk().expectBody().jsonPath("$.totalElements").isEqualTo(3);
+        sql.update("insert into user_teams(user_id,team_id,team_role,changed_by) values(104,203,'RESPONDER',103)");
+        login("legacy").get().uri("/audit/incidents/401").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(2).jsonPath("$.content[0].newValue").isEmpty();
+    }
+
+    @Test
+    void commentContentIsStoredOnlyInComments() {
+        login("support").post().uri("/incidents/401/comments").contentType(APPLICATION_JSON)
+                .body(Map.of("content", "private-comment-marker")).exchange().expectStatus().isCreated();
+        assertEquals(1, number("select count(*) from comments where content='private-comment-marker'"));
+        assertEquals(1, number("select count(*) from activity_logs where action='COMMENT_ADDED' and new_value is null"));
     }
 }
