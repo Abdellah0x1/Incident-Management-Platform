@@ -8,10 +8,12 @@ import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.AssigneeChoice;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
 import com.incidentplatform.incident.dto.response.IncidentSummaryResponse;
+import com.incidentplatform.incident.dto.response.PublicTimelineEvent;
 import com.incidentplatform.incident.entity.IncidentSeverity;
 import com.incidentplatform.incident.entity.IncidentStatus;
 import com.incidentplatform.incident.service.IncidentAssigneeService;
 import com.incidentplatform.incident.service.IncidentService;
+import com.incidentplatform.incident.service.PublicTimelineService;
 import com.incidentplatform.service.dto.response.ServiceChoice;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class IncidentController {
 
     private final IncidentService incidentService;
     private final IncidentAssigneeService assignees;
+    private final PublicTimelineService timeline;
 
     @PostMapping
     public ResponseEntity<IncidentResponse> createIncident(@Valid @RequestBody CreateIncidentRequest request) {
@@ -73,6 +76,12 @@ public class IncidentController {
             @PathVariable Long id, @RequestParam(defaultValue = "") String q,
             @PageableDefault(size = 20) Pageable page) {
         return assignees.forIncident(id, q, page);
+    }
+
+    @GetMapping("/{id}/timeline")
+    public PageResponse<PublicTimelineEvent> timeline(
+            @PathVariable Long id, @PageableDefault(size = 20) Pageable page) {
+        return timeline.page(id, page);
     }
 
     @GetMapping("/{id}")

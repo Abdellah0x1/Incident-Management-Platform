@@ -98,4 +98,44 @@ class IncidentReadIT extends PostgresHttpTest {
         assertEquals(1, number("select count(*) from comments where content='private-comment-marker'"));
         assertEquals(1, number("select count(*) from activity_logs where action='COMMENT_ADDED' and new_value is null"));
     }
+
+    @Test
+    void timelineContainsOnlyCreationAndValidStatusPairsBeforePaging() {
+        var outsider = login("orders");
+        sql.update("""
+                insert into activity_logs(entity_type,entity_id,action,old_value,new_value,timestamp) values
+                ('Incident',401,'CREATED',null,'private-creation-title',now()),
+                ('Incident',401,'STATUS_CHANGED','OPEN','ACKNOWLEDGED',now()),
+                ('Incident',401,'STATUS_CHANGED','ACKNOWLEDGED','INVESTIGATING',now()),
+                ('Incident',401,'STATUS_CHANGED','OPEN','CLOSED private-marker',now()),
+                ('Incident',401,'STATUS_CHANGED','OPEN','RESOLVED',now()),
+                ('Incident',401,'FUTURE_ACTION',null,'private-action',now()),
+                ('Other',401,'STATUS_CHANGED','OPEN','CLOSED',now()),
+                ('Incident',403,'STATUS_CHANGED','OPEN','CLOSED',now())
+                """);
+        String path = "/incidents/401/timeline?size=2&sort=oldValue,asc";
+        String before = outsider.get().uri(path).exchange().expectStatus().isOk()
+                .expectBody(String.class).returnResult().getResponseBody();
+        sql.update("""
+                insert into activity_logs(entity_type,entity_id,action,new_value,timestamp)
+                select 'Incident',401,'COMMENT_ADDED','private-marker',now() from generate_series(1,100)
+                """);
+        outsider.get().uri(path).exchange().expectStatus().isOk().expectBody(String.class).isEqualTo(before);
+        outsider.get().uri(path).exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(3).jsonPath("$.totalPages").isEqualTo(2)
+                .jsonPath("$.content[0].type").isEqualTo("STATUS_CHANGED")
+                .jsonPath("$.content[0].fromStatus").isEqualTo("ACKNOWLEDGED")
+                .jsonPath("$.content[0].toStatus").isEqualTo("INVESTIGATING")
+                .jsonPath("$.content[0].id").doesNotHaveJsonPath()
+                .jsonPath("$.content[0].actorId").doesNotHaveJsonPath()
+                .jsonPath("$.content[0].newValue").doesNotHaveJsonPath()
+                .jsonPath("$.content[1].toStatus").isEqualTo("ACKNOWLEDGED");
+        outsider.get().uri(path + "&page=1").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.last").isEqualTo(true).jsonPath("$.content.length()").isEqualTo(1)
+                .jsonPath("$.content[0].type").isEqualTo("CREATED")
+                .jsonPath("$.content[0].fromStatus").doesNotHaveJsonPath();
+        outsider.get().uri("/incidents/402/timeline").exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.totalElements").isEqualTo(1).jsonPath("$.content[0].type").isEqualTo("CREATED");
+        outsider.get().uri("/incidents/999/timeline").exchange().expectStatus().isNotFound();
+    }
 }
