@@ -17,6 +17,36 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PostgresMigrationIT {
+    @Test
+    void v4UpgradeRetainsIncidentsAndProtectsEmergencyJournal() {
+        try (var postgres = new PostgreSQLContainer("postgres:18.4-alpine")) {
+            postgres.start();
+            var source = new DriverManagerDataSource(
+                    postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+            Flyway.configure().dataSource(source).target("4").load().migrate();
+            new ResourceDatabasePopulator(new ClassPathResource("fixtures/current.sql")).execute(source);
+            var latest = Flyway.configure().dataSource(source).load();
+            latest.migrate();
+            assertEquals(0, latest.migrate().migrationsExecuted);
+            var sql = new JdbcTemplate(source);
+            assertEquals(2, sql.queryForObject("select count(*) from incidents", Integer.class));
+            String insert = """
+                    insert into emergency_grants(id,actor_id,generation,target_type,target_id,action,
+                        source_status,service_id,issued_at,expires_at,changed_at,state)
+                    values (gen_random_uuid(),103,0,?,401,'CLOSE','OPEN',301,now(),now()+interval '5 min',now(),'ISSUED')
+                    """;
+            assertThrows(DataIntegrityViolationException.class, () -> sql.update(insert, "SERVICE"));
+            sql.update(insert, "INCIDENT");
+            sql.update("""
+                    insert into emergency_audit_events(grant_id,actor_id,target_type,target_id,action,occurred_at,event,reason)
+                    select id,actor_id,target_type,target_id,action,issued_at,'ISSUED','Lead unavailable' from emergency_grants
+                    """);
+            for (String command : List.of("update emergency_audit_events set reason='revised'",
+                    "delete from emergency_audit_events", "truncate emergency_audit_events")) {
+                assertThrows(DataIntegrityViolationException.class, () -> sql.execute(command));
+            }
+        }
+    }
 
     @Test
     void v3UpgradePreservesStatusAndIncidentsAndProtectsServiceTeams() {
