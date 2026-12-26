@@ -9,6 +9,7 @@ import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.access.IncidentAccessPolicy;
 import com.incidentplatform.incident.access.IncidentAction;
 import com.incidentplatform.incident.access.IncidentCommands;
+import com.incidentplatform.incident.emergency.EmergencyPermit;
 import com.incidentplatform.incident.dto.request.CreateIncidentRequest;
 import com.incidentplatform.incident.dto.request.UpdateIncidentRequest;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
@@ -65,7 +66,10 @@ public class IncidentService {
 
     @Transactional
     public IncidentResponse createIncident(CreateIncidentRequest request) {
-        var creation = commands.create(request.serviceId(), request.assignedToId());
+        return create(request, commands.create(request.serviceId(), request.assignedToId()));
+    }
+
+    private IncidentResponse create(CreateIncidentRequest request, IncidentCommands.Creation creation) {
         User currentUser = creation.actor();
 
         Incident incident = new Incident();
@@ -145,6 +149,35 @@ public class IncidentService {
             incident.setDescription(request.getDescription());
         }
 
+        return saveEdit(incident, actor);
+    }
+
+    public IncidentResponse emergency(EmergencyPermit permit, String title, String description) {
+        var scope = permit.scope();
+        var command = permit.require(scope.action());
+        var actor = command.actor();
+        var incident = command.incident();
+        return switch (scope.action()) {
+            case CREATE -> create(new CreateIncidentRequest(title, description, scope.severity(),
+                            scope.assigneeId(), scope.targetId()),
+                    new IncidentCommands.Creation(command.service(), actor, command.assignee()));
+            case ASSIGN -> assign(new IncidentCommands.Assignment(incident, actor, command.assignee()));
+            case CHANGE_SEVERITY -> {
+                incident.setSeverity(scope.severity());
+                yield saveEdit(incident, actor);
+            }
+            case EDIT -> {
+                if (title != null) incident.setTitle(title);
+                if (description != null) incident.setDescription(description);
+                yield saveEdit(incident, actor);
+            }
+            case ACKNOWLEDGE, INVESTIGATE, RESOLVE, REOPEN, CLOSE ->
+                    transition(new IncidentCommands.Authorized(incident, actor), scope.action().destination());
+            default -> throw new AccessDeniedException("Unsupported incident command");
+        };
+    }
+
+    private IncidentResponse saveEdit(Incident incident, User actor) {
         Incident saved = incidentRepository.save(incident);
         eventPublisher.publishEvent(new IncidentUpdatedEvent(saved, actor, saved.getTitle()));
         return detail(saved, actor);
@@ -152,7 +185,10 @@ public class IncidentService {
 
     @Transactional
     public IncidentResponse transitionStatus(Long incidentId, IncidentStatus targetStatus) {
-        var command = commands.transition(incidentId, targetStatus);
+        return transition(commands.transition(incidentId, targetStatus), targetStatus);
+    }
+
+    private IncidentResponse transition(IncidentCommands.Authorized command, IncidentStatus targetStatus) {
         Incident incident = command.incident();
         User actor = command.actor();
         IncidentStatus currentStatus = incident.getStatus();
@@ -166,7 +202,10 @@ public class IncidentService {
 
     @Transactional
     public IncidentResponse assignIncident(Long incidentId, Long assignedToId) {
-        var assignment = commands.assign(incidentId, assignedToId);
+        return assign(commands.assign(incidentId, assignedToId));
+    }
+
+    private IncidentResponse assign(IncidentCommands.Assignment assignment) {
         Incident incident = assignment.incident();
         User previousAssignee = incident.getAssignedTo();
         User newAssignee = assignment.assignee();

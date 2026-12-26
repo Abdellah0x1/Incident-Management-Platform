@@ -1,6 +1,7 @@
 package com.incidentplatform.incident.emergency;
 
 import com.incidentplatform.common.Exception.ConflictException;
+import com.incidentplatform.incident.access.IncidentCommands;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,9 +27,11 @@ class EmergencyExecutor {
     private final EmergencyJournal journal;
     private final EmergencyGrants grants;
     private final Clock clock;
+    private final IncidentCommands commands;
 
     EmergencyExecutor(PlatformTransactionManager manager, EmergencyLedger ledger, EmergencyJournal journal,
-                      EmergencyGrants grants, Clock clock) {
+                      EmergencyGrants grants, Clock clock, IncidentCommands commands) {
+        this.commands = commands;
         transaction = new TransactionTemplate(manager);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.ledger = ledger;
@@ -60,7 +63,7 @@ class EmergencyExecutor {
         return null;
     }
 
-    <T> T execute(UUID id, Target type, long target, Action action, Function<Row, T> operation) {
+    <T> T execute(UUID id, Target type, long target, Action action, Function<EmergencyPermit, T> operation) {
         var denial = transaction.execute(tx -> reserve(id, type, target, action));
         if (denial != null) throw denial;
         try {
@@ -70,7 +73,15 @@ class EmergencyExecutor {
                     throw new AccessDeniedException("Inactive claim");
                 }
                 if (claim.expired(clock.instant())) throw new Expired();
-                var result = operation.apply(claim);
+                var scope = claim.scope();
+                var locked = commands.lockEmergency(type == Target.INCIDENT ? target : null,
+                        claim.serviceId(), scope.assigneeId(), claim.actor(), claim.generation());
+                if (action.destination() != null && (locked.incident().getStatus() != claim.source()
+                        || !claim.source().canTransitionTo(action.destination()))) {
+                    throw new ConflictException("STATUS_CHANGED", "Request a new grant for the current status");
+                }
+                if (claim.expired(clock.instant())) throw new Expired();
+                var result = operation.apply(new EmergencyPermit(scope, locked));
                 Long created = action == Action.CREATE && result instanceof IncidentResponse incident
                         ? incident.id() : null;
                 ledger.move(claim, State.SUCCEEDED, clock.instant(), created);

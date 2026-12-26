@@ -94,4 +94,110 @@ class EmergencyAccessIT extends PostgresHttpTest {
             sql.execute("alter table emergency_audit_events drop constraint outage");
         }
     }
+
+    private String grant(RestTestClient actor, String action, Map<String, Object> params) {
+        var response = issue(actor, action, params).expectStatus().isCreated().returnResult(Map.class);
+        return response.getResponseBody().get("grantId").toString();
+    }
+
+    private RestTestClient.ResponseSpec use(RestTestClient actor, String path, String id, Map<String, Object> fields) {
+        var body = new java.util.HashMap<>(fields);
+        body.put("grantId", id);
+        return explicit(actor).post().uri("/admin/emergency/" + path).contentType(APPLICATION_JSON)
+                .body(body).exchange();
+    }
+
+    private RestTestClient.ResponseSpec close(RestTestClient actor, String id) {
+        return use(actor, "incidents/401/close", id, Map.of());
+    }
+
+    private void sla() {
+        sql.update("""
+                insert into sla_statuses(incident_id,response_deadline,resolution_deadline,response_state,
+                    resolution_state,created_at) values(401, now(), now(), 'ACTIVE','ACTIVE', now())
+                """);
+    }
+
+    private int events(String id, String type) {
+        return sql.queryForObject("select count(*) from emergency_audit_events where grant_id=? and event=?",
+                Integer.class, java.util.UUID.fromString(id), type);
+    }
+
+    @Test
+    void twoConcurrentRequestsCanOnlyCloseOnce() throws Exception {
+        sla();
+        var admin = login("operator");
+        var id = grant(admin, "CLOSE", Map.of());
+        sql.update("update users set platform_role='ADMIN' where id=106");
+        close(login("orders"), id).expectStatus().isForbidden();
+        use(admin, "incidents/402/close", id, Map.of()).expectStatus().isForbidden();
+        use(admin, "incidents/401/resolve", id, Map.of()).expectStatus().isForbidden();
+        var results = queueOnRow("select id from emergency_grants where actor_id=? and state='ISSUED' for update",
+                103, () -> status(close(admin, id)), () -> status(close(admin, id)));
+        assertEquals(java.util.List.of(200, 409), results.stream().sorted().toList());
+        close(admin, id).expectStatus().isEqualTo(409);
+        assertEquals(1, events(id, "ATTEMPTED"));
+        assertEquals(1, events(id, "SUCCEEDED"));
+        assertEquals(5, events(id, "DENIED"));
+        assertEquals(1, number("select count(*) from activity_logs where action='STATUS_CHANGED'"));
+        ordinaryAccessDenied(admin);
+    }
+
+    @Test
+    void expiryDemotionAndChangedSourceAreCheckedAgain() {
+        var admin = login("operator");
+        var id = grant(admin, "CLOSE", Map.of());
+        sql.update("update emergency_grants set issued_at=now()-interval '6 min', expires_at=now() where id=?",
+                java.util.UUID.fromString(id));
+        close(admin, id).expectStatus().isEqualTo(410);
+        assertEquals(1, events(id, "EXPIRED"));
+        var next = grant(admin, "CLOSE", Map.of());
+        sql.update("update incidents set status='INVESTIGATING' where id=401");
+        close(admin, next).expectStatus().isEqualTo(409);
+        assertEquals(1, events(next, "FAILED"));
+        var last = grant(admin, "CLOSE", Map.of());
+        sql.update("update users set platform_role='USER' where id=103");
+        close(admin, last).expectStatus().isForbidden();
+        assertEquals(0, events(last, "SUCCEEDED"));
+    }
+
+    @Test
+    void missingSuccessLogRollsBackActionAndStillSpendsGrant() {
+        sla();
+        var admin = login("operator");
+        var id = grant(admin, "CLOSE", Map.of());
+        sql.execute("alter table emergency_audit_events add constraint outage check(event <> 'SUCCEEDED') not valid");
+        try {
+            close(admin, id).expectStatus().isEqualTo(503);
+        } finally {
+            sql.execute("alter table emergency_audit_events drop constraint outage");
+        }
+        assertEquals(1, events(id, "FAILED"));
+        assertEquals(1, number("select count(*) from incidents where id=401 and status='OPEN'"));
+        assertEquals(0, number("select count(*) from activity_logs"));
+        close(admin, id).expectStatus().isEqualTo(409);
+    }
+
+    @Test
+    void submitsOnlyBoundFieldsAndChecksAssigneeEligibility() {
+        var admin = login("operator");
+        var id = grant(admin, "ASSIGN", Map.of("assigneeId", 105));
+        use(admin, "incidents/401/assign", id, Map.of("assigneeId", 102)).expectStatus().isBadRequest();
+        use(admin, "incidents/401/assign", id, Map.of()).expectStatus().isOk().expectBody()
+                .jsonPath("$.assignedTo.id").isEqualTo(105).jsonPath("$.investigation").doesNotExist();
+        var invalid = grant(admin, "ASSIGN", Map.of("assigneeId", 106));
+        use(admin, "incidents/401/assign", invalid, Map.of()).expectStatus().isEqualTo(409);
+        var edit = grant(admin, "EDIT", Map.of());
+        use(admin, "incidents/401/edit", edit, Map.of("severity", "CRITICAL")).expectStatus().isBadRequest();
+        use(admin, "incidents/401/edit", edit, Map.of("title", "Revised")).expectStatus().isOk();
+        var severity = grant(admin, "CHANGE_SEVERITY", Map.of("severity", "CRITICAL"));
+        use(admin, "incidents/401/change-severity", severity, Map.of()).expectStatus().isOk();
+        var comment = grant(admin, "COMMENT", Map.of());
+        use(admin, "incidents/401/comment", comment, Map.of("content", "Private note")).expectStatus().isCreated();
+        var creation = grant(admin, "CREATE", Map.of("targetType", "SERVICE", "targetId", 301, "severity", "HIGH"));
+        use(admin, "services/301/create", creation, Map.of("title", "Outage", "description", "Offline"))
+                .expectStatus().isCreated().expectBody().jsonPath("$.investigation").doesNotExist();
+        assertEquals(1, events(creation, "SUCCEEDED"));
+        ordinaryAccessDenied(admin);
+    }
 }
