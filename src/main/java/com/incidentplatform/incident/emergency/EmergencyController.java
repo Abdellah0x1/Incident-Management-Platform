@@ -1,6 +1,16 @@
 package com.incidentplatform.incident.emergency;
 
 import com.incidentplatform.common.config.CorsProperties;
+import com.incidentplatform.common.dto.PageResponse;
+import com.incidentplatform.audit.dto.ActivityLogDTO;
+import com.incidentplatform.audit.service.ActivityLogService;
+import com.incidentplatform.incident.controller.AttachmentController;
+import com.incidentplatform.incident.dto.response.AttachmentResponse;
+import com.incidentplatform.incident.service.AttachmentService;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.multipart.MultipartFile;
 import com.incidentplatform.incident.dto.request.CreateCommentRequest;
 import com.incidentplatform.incident.dto.response.CommentResponse;
 import com.incidentplatform.incident.dto.response.IncidentResponse;
@@ -28,6 +38,8 @@ class EmergencyController {
     private final EmergencyExecutor executor;
     private final IncidentService incidents;
     private final CommentService comments;
+    private final AttachmentService attachments;
+    private final ActivityLogService audit;
     private final CorsProperties cors;
 
     @ModelAttribute
@@ -69,6 +81,37 @@ class EmergencyController {
         body.validate(Action.COMMENT);
         return executor.execute(body.grantId(), Target.INCIDENT, id, Action.COMMENT,
                 permit -> comments.emergencyComment(permit, new CreateCommentRequest(body.content())));
+    }
+
+    record Reference(@jakarta.validation.constraints.NotNull java.util.UUID grantId) implements StrictBody {}
+
+    @PostMapping("/emergency/incidents/{id}/read-comments")
+    PageResponse<CommentResponse> readComments(@PathVariable long id, @Valid @RequestBody Reference body) {
+        return executor.execute(body.grantId(), Target.INCIDENT, id, Action.READ_COMMENTS, comments::emergencyPage);
+    }
+
+    @PostMapping("/emergency/incidents/{id}/read-attachments")
+    PageResponse<AttachmentResponse> readAttachments(@PathVariable long id, @Valid @RequestBody Reference body) {
+        return executor.execute(body.grantId(), Target.INCIDENT, id, Action.READ_ATTACHMENTS, attachments::emergencyPage);
+    }
+
+    @PostMapping("/emergency/incidents/{id}/read-audit")
+    PageResponse<ActivityLogDTO> readAudit(@PathVariable long id, @Valid @RequestBody Reference body) {
+        return executor.execute(body.grantId(), Target.INCIDENT, id, Action.READ_AUDIT, audit::emergencyPage);
+    }
+
+    @PostMapping("/emergency/incidents/{id}/download-attachment")
+    ResponseEntity<Resource> download(@PathVariable long id, @Valid @RequestBody Reference body) {
+        return executor.execute(body.grantId(), Target.INCIDENT, id, Action.DOWNLOAD_ATTACHMENT,
+                permit -> AttachmentController.downloadResponse(attachments.emergencyDownload(permit)));
+    }
+
+    @PostMapping(value = "/emergency/incidents/{id}/upload-attachment", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    AttachmentResponse upload(@PathVariable long id, @Valid @RequestPart("grant") Reference grant,
+                              @RequestPart("file") MultipartFile file) {
+        return executor.execute(grant.grantId(), Target.INCIDENT, id, Action.UPLOAD_ATTACHMENT,
+                permit -> attachments.emergencyUpload(permit, file));
     }
 
     @ExceptionHandler(EmergencyExecutor.Expired.class)

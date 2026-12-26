@@ -59,6 +59,16 @@ public class CommentService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CommentResponse> getComments(Long incidentId, Pageable pageable) {
         reads.require(incidentId, IncidentAction.READ_COMMENTS);
+        return page(incidentId, pageable);
+    }
+
+    public PageResponse<CommentResponse> emergencyPage(EmergencyPermit permit) {
+        var incident = permit.require(Action.READ_COMMENTS).incident();
+        var scope = permit.scope();
+        return page(incident.getId(), org.springframework.data.domain.PageRequest.of(scope.page(), scope.size()));
+    }
+
+    private PageResponse<CommentResponse> page(Long incidentId, Pageable pageable) {
         return PageResponse.from(
                 commentRepository.findByIncidentIdOrderByCreatedAtDesc(incidentId, pageable)
                         .map(commentMapper::toResponse)

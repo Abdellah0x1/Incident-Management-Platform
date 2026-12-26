@@ -200,4 +200,81 @@ class EmergencyAccessIT extends PostgresHttpTest {
         assertEquals(1, events(creation, "SUCCEEDED"));
         ordinaryAccessDenied(admin);
     }
+
+    @Test
+    void pagesAreIndependentFromDownloadsAndOrdinaryAccess() {
+        var admin = login("operator");
+        var page = Map.<String, Object>of("page", 0, "size", 1);
+        var comments = grant(admin, "READ_COMMENTS", page);
+        use(admin, "incidents/401/read-comments", comments, Map.of("size", 50)).expectStatus().isBadRequest();
+        use(admin, "incidents/401/read-comments", comments, Map.of()).expectStatus().isOk()
+                .expectBody().jsonPath("$.content[0].content").isEqualTo("Private investigation note");
+        use(admin, "incidents/401/read-comments", comments, Map.of()).expectStatus().isEqualTo(409);
+        var audit = grant(admin, "READ_AUDIT", page);
+        use(admin, "incidents/401/read-audit", audit, Map.of()).expectStatus().isOk()
+                .expectBody().jsonPath("$.totalElements").isEqualTo(0);
+        var list = grant(admin, "READ_ATTACHMENTS", page);
+        use(admin, "incidents/401/download-attachment", list, Map.of()).expectStatus().isForbidden();
+        use(admin, "incidents/401/read-attachments", list, Map.of()).expectStatus().isOk()
+                .expectBody().jsonPath("$.content[0].id").isEqualTo(601);
+        var download = grant(admin, "DOWNLOAD_ATTACHMENT", Map.of("attachmentId", 601));
+        sql.update("update attachments set incident_id=402 where id=601");
+        use(admin, "incidents/401/download-attachment", download, Map.of()).expectStatus().isNotFound();
+        verifyNoInteractions(storage);
+        ordinaryAccessDenied(admin);
+    }
+
+    private RestTestClient.ResponseSpec upload(RestTestClient admin, String id) {
+        var form = new org.springframework.util.LinkedMultiValueMap<String, Object>();
+        form.add("file", new org.springframework.core.io.ByteArrayResource(new byte[]{42}) {
+            @Override public String getFilename() { return "test.txt"; }
+        });
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setContentType(APPLICATION_JSON);
+        form.add("grant", new org.springframework.http.HttpEntity<>(Map.of("grantId", id), headers));
+        return explicit(admin).post().uri("/admin/emergency/incidents/401/upload-attachment")
+                .contentType(org.springframework.http.MediaType.MULTIPART_FORM_DATA).body(form).exchange();
+    }
+
+    @Test
+    void auditFailureClosesDownloadAndCompensatesNewUpload() throws Exception {
+        var admin = login("operator");
+        var download = grant(admin, "DOWNLOAD_ATTACHMENT", Map.of("attachmentId", 601));
+        var stream = org.mockito.Mockito.mock(java.io.InputStream.class);
+        org.mockito.Mockito.when(storage.load("fixtures/trace")).thenReturn(stream);
+        var upload = grant(admin, "UPLOAD_ATTACHMENT", Map.of());
+        org.mockito.Mockito.when(storage.store(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(401L)))
+                .thenReturn("new-object");
+        sql.execute("alter table emergency_audit_events add constraint outage check(event <> 'SUCCEEDED') not valid");
+        try {
+            use(admin, "incidents/401/download-attachment", download, Map.of()).expectStatus().isEqualTo(503);
+            org.mockito.Mockito.verify(stream).close();
+            upload(admin, upload).expectStatus().isEqualTo(503);
+            org.mockito.Mockito.verify(storage).delete("new-object");
+            assertEquals(1, number("select count(*) from attachments"));
+            assertEquals(1, events(upload, "FAILED"));
+        } finally {
+            sql.execute("alter table emergency_audit_events drop constraint outage");
+        }
+    }
+
+    @Test
+    void fileOperationsUseExactlyOneGrantEach() {
+        var admin = login("operator");
+        var id = grant(admin, "DOWNLOAD_ATTACHMENT", Map.of("attachmentId", 601));
+        byte[] bytes = new byte[14];
+        org.mockito.Mockito.when(storage.load("fixtures/trace")).thenReturn(new java.io.ByteArrayInputStream(bytes));
+        use(admin, "incidents/401/download-attachment", id, Map.of()).expectStatus().isOk()
+                .expectBody(byte[].class).isEqualTo(bytes);
+        use(admin, "incidents/401/download-attachment", id, Map.of()).expectStatus().isEqualTo(409);
+        org.mockito.Mockito.verify(storage).load("fixtures/trace");
+        org.mockito.Mockito.when(storage.store(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(401L)))
+                .thenReturn("fresh-object").thenThrow(new com.incidentplatform.common.Exception.ApiException("Unavailable"));
+        upload(admin, grant(admin, "UPLOAD_ATTACHMENT", Map.of())).expectStatus().isCreated();
+        var failed = grant(admin, "UPLOAD_ATTACHMENT", Map.of());
+        upload(admin, failed).expectStatus().isBadRequest();
+        assertEquals(1, events(failed, "FAILED"));
+        assertEquals(2, number("select count(*) from attachments"));
+        ordinaryAccessDenied(admin);
+    }
 }
