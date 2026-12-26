@@ -52,6 +52,12 @@ class EmergencyController {
         }
     }
 
+    @GetMapping("/emergency/history")
+    PageResponse<EmergencyJournal.Entry> history(@RequestParam(defaultValue = "0") int page,
+                                                 @RequestParam(defaultValue = "20") int size) {
+        return grants.history(page, size);
+    }
+
     @PostMapping("/emergency-grants")
     @ResponseStatus(HttpStatus.CREATED)
     EmergencyGrant.Issued issue(@Valid @RequestBody EmergencyGrant.Issue request) {

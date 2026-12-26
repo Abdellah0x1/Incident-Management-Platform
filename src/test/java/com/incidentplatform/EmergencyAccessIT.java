@@ -277,4 +277,68 @@ class EmergencyAccessIT extends PostgresHttpTest {
         assertEquals(2, number("select count(*) from attachments"));
         ordinaryAccessDenied(admin);
     }
+
+    @Test
+    void emergencyJournalIsRestrictedAndNeverExposesAReusableGrant() {
+        sla();
+        var admin = login("operator");
+        var lead = login("dual");
+        var grant = grant(admin, "CLOSE", Map.of("reason", "unique-private-bridge-401"));
+        close(admin, grant).expectStatus().isOk().expectBody().jsonPath("$.investigation").doesNotExist();
+        explicit(lead).get().uri("/admin/emergency/history").exchange().expectStatus().isForbidden();
+        explicit(admin).get().uri("/admin/emergency/history?size=51").exchange().expectStatus().isBadRequest();
+        var history = explicit(admin).get().uri("/admin/emergency/history?size=3")
+                .exchange().expectStatus().isOk().expectBody()
+                .jsonPath("$.content[0].event").isEqualTo("SUCCEEDED")
+                .jsonPath("$.content[1].event").isEqualTo("ATTEMPTED")
+                .jsonPath("$.content[2].reason").isEqualTo("unique-private-bridge-401")
+                .jsonPath("$.content[2].actorId").isEqualTo(103)
+                .returnResult().getResponseBody();
+        org.junit.jupiter.api.Assertions.assertFalse(new String(history, java.nio.charset.StandardCharsets.UTF_8).contains(grant));
+        for (var path : java.util.List.of("/incidents", "/incidents/401", "/incidents/401/timeline",
+                "/audit", "/audit/incidents/401", "/notifications")) {
+            var json = lead.get().uri(path).exchange().expectStatus().isOk()
+                    .expectBody(String.class).returnResult().getResponseBody();
+            org.junit.jupiter.api.Assertions.assertFalse(json.contains("unique-private-bridge-401") || json.contains(grant), path);
+        }
+    }
+
+    @Test
+    void rejectedAttemptAuditPreventsAnyBusinessOperation() {
+        sla();
+        var admin = login("operator");
+        var grant = grant(admin, "CLOSE", Map.of());
+        sql.execute("alter table emergency_audit_events add constraint outage check(event <> 'ATTEMPTED') not valid");
+        try {
+            close(admin, grant).expectStatus().isEqualTo(503);
+        } finally {
+            sql.execute("alter table emergency_audit_events drop constraint outage");
+        }
+        assertEquals(0, events(grant, "ATTEMPTED"));
+        assertEquals(1, number("select count(*) from incidents where id=401 and status='OPEN'"));
+        assertEquals(0, number("select count(*) from activity_logs"));
+    }
+
+    @Test
+    void cannotSkipLifecycleOrUseRevokedSession() {
+        var admin = login("operator");
+        issue(admin, "RESOLVE", Map.of()).expectStatus().isEqualTo(409);
+        var id = grant(admin, "CLOSE", Map.of());
+        sql.update("update users set account_state='INACTIVE', session_generation=session_generation+1 where id=103");
+        close(admin, id).expectStatus().isUnauthorized();
+        sql.update("update users set account_state='ACTIVE' where id=103");
+        close(login("operator"), id).expectStatus().isForbidden();
+        assertEquals(0, events(id, "ATTEMPTED"));
+    }
+    @Test
+    void creationRollsBackWhenTheSlaListenerCannotInitialize() {
+        var admin = login("operator");
+        var id = grant(admin, "CREATE", Map.of("targetType", "SERVICE", "targetId", 301, "severity", "HIGH"));
+        sql.update("delete from sla_rules where severity='HIGH'");
+        use(admin, "services/301/create", id, Map.of("title", "Offline", "description", "Payment failure"))
+                .expectStatus().isNotFound();
+        assertEquals(1, events(id, "FAILED"));
+        assertEquals(2, number("select count(*) from incidents"));
+        assertEquals(0, number("select count(*) from activity_logs"));
+    }
 }

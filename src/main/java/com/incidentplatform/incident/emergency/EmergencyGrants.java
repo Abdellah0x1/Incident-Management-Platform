@@ -1,6 +1,9 @@
 package com.incidentplatform.incident.emergency;
 
+import com.incidentplatform.common.Exception.ApiException;
 import com.incidentplatform.common.Exception.InvalidTransitionException;
+import com.incidentplatform.common.dto.PageResponse;
+import org.springframework.transaction.annotation.Isolation;
 import com.incidentplatform.common.Exception.ResourceNotFoundException;
 import com.incidentplatform.common.utils.AuthUtils;
 import com.incidentplatform.identity.entity.User;
@@ -46,6 +49,13 @@ class EmergencyGrants {
         var actor = auth.getCurrentUser();
         if (!actor.isPlatformAdmin()) throw new AccessDeniedException("Platform administrator required");
         return actor;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResponse<EmergencyJournal.Entry> history(int page, int size) {
+        admin();
+        if (page < 0 || size < 1 || size > 50) throw new ApiException("Invalid emergency history page");
+        return journal.history(page, size);
     }
 
     @Transactional
