@@ -1,6 +1,6 @@
 # Incident access decisions
 
-PR 10 applies the incident access policy to reads and keeps PR 09 command checks. An active employee can follow an incident without joining its response team. Emergency access remains separate.
+An active employee can follow an incident without joining its response team. PR 09 and PR 10 enforce ordinary access. PR 11 adds [audited emergency actions](#emergency-actions-for-platform-administrators).
 
 ## Reading incident details
 
@@ -125,6 +125,81 @@ A supporting responder can acknowledge an open incident. The same responder gets
 Both endpoints return the page format above with entries like `{"id":105,"username":"alex"}`. Search matches a case-insensitive username substring. The query filters and deduplicates before pagination, then orders by username and ID. An active responder or lead on the owner or any support team qualifies. Creation and reassignment recheck the candidate at write time. An inactive assignee returns 409 `INACTIVE_ASSIGNEE`. A user outside the eligible teams returns 409 `INELIGIBLE_ASSIGNEE`. Existing assignments survive deactivation and membership changes until explicitly updated.
 
 `GET /api/incidents?teamId=203` filters by owner or supporting team of the mapped primary service. It composes with the other search filters. Any active employee can browse any team. Omitting the filter retains legacy incidents and the organization-wide list.
+
+## Emergency actions for platform administrators
+
+PR 11 adds a separate, single-use path. An administrator with no team membership still gets 403 on ordinary incident commands and private reads. The server never adds emergency rights to `allowedActions`. The client should make the emergency flow explicit, show the exact action and target for confirmation, and avoid storing the reference in URLs, query caches, browser storage, analytics or logs.
+
+Send the session cookie and `X-Emergency-Action: confirm` on **every** route below, including history. The custom header requires a browser preflight for cross-origin calls. Cross-origin clients must use a configured origin. Responses carry `Cache-Control: no-store`.
+
+### Example for incident 401
+
+1. Send `POST /api/admin/emergency-grants` with JSON. The reason is required and limited to 500 characters. Keep private investigation material out of it.
+
+```json
+{
+  "targetType": "INCIDENT",
+  "targetId": 401,
+  "action": "CLOSE",
+  "reason": "On-call lead unavailable. Incident bridge BR-48 approved closure."
+}
+```
+
+2. A 201 response includes the reference, exact scope and a server-selected expiry five minutes after issuance. Optional null fields are omitted below.
+
+```json
+{
+  "grantId": "8c74b9c8-02b5-4ed2-8af3-2ef27f19dbac",
+  "scope": { "targetType": "INCIDENT", "targetId": 401, "action": "CLOSE" },
+  "expiresAt": "2026-12-12T09:17:00Z"
+}
+```
+
+3. Confirm with `POST /api/admin/emergency/incidents/401/close` and the same session. Send only the reference for this operation.
+
+```json
+{ "grantId": "8c74b9c8-02b5-4ed2-8af3-2ef27f19dbac" }
+```
+
+An eligible transition returns normal incident detail. A successful close produces the ordinary status event on the public timeline. The reason and grant stay private. Refresh normal detail after a change and discard the emergency reference. An uncertain network result calls for checking the incident and emergency history before requesting another grant.
+
+### Supported operations
+
+All execution routes use POST under `/api/admin/emergency/incidents/{id}/` unless specified. Use `targetType: INCIDENT` and the incident ID for those routes. The server binds parameters at issue time. The second request supplies `grantId` and only the additional fields listed below.
+
+| Action at issue | Additional issue fields | Execution route | Additional submission |
+| --- | --- | --- | --- |
+| `ACKNOWLEDGE`, `INVESTIGATE`, `RESOLVE`, `REOPEN`, `CLOSE` | None | Lowercase action name | None |
+| `CREATE` | `targetType: SERVICE`, service ID as `targetId`, `severity`, optional `assigneeId` | `/api/admin/emergency/services/{id}/create` | Required `title` and `description` |
+| `EDIT` | None | `edit` | `title`, `description` or both |
+| `CHANGE_SEVERITY` | `severity` | `change-severity` | None |
+| `ASSIGN` | Either `assigneeId` or `unassign: true` | `assign` | None |
+| `COMMENT` | None | `comment` | Required `content` |
+| `READ_COMMENTS`, `READ_ATTACHMENTS`, `READ_AUDIT` | Zero-based `page` and `size` from 1 to 50 | `read-comments`, `read-attachments`, `read-audit` respectively | None |
+| `DOWNLOAD_ATTACHMENT` | `attachmentId` | `download-attachment` | None |
+| `UPLOAD_ATTACHMENT` | None | `upload-attachment` | Multipart with a JSON part named `grant` containing `grantId` and a binary part named `file` |
+
+Creation, comment and upload return 201. Other successful operations return 200. Each page and each download needs its own grant. The normal download URL in a metadata response still requires ordinary access. Creation and assignment retain active owner/support eligibility checks. The primary service must have an owner. Status changes must still be legal from the original state. No grant permits deletion or service transfer.
+
+### Audit, failures and operations
+
+`GET /api/admin/emergency/history?page=0&size=20` returns the restricted admin journal in descending time and ID order, with a maximum page size of 50. Correlate entries by `issueEventId`. Only the issuance event contains the reason. A successful creation records the new incident ID in `resultId`. The journal omits grant references, incident content and file metadata. Its update, delete and truncate trigger protects against ordinary application edits. Database owners still control the database.
+
+| HTTP | Meaning |
+| --- | --- |
+| 400 | Invalid intent, submission or page parameters |
+| 401 | Missing, inactive or invalid session |
+| 403 | Insufficient role, missing confirmation header, unknown grant or mismatched scope |
+| 404 | Missing resource, including an attachment outside its parent |
+| 409 | Spent grant, stale state, invalid transition or ineligible candidate |
+| 410 | Expired matching grant |
+| 503 | Emergency persistence unavailable. Check the journal before trying again. |
+
+A matching request commits `ATTEMPTED` and a claim before doing any privileged work. A different actor, target or action cannot spend the grant. The operation rechecks the active actor, session generation, platform role, resource and expiry under locks. A failed operation rolls back and leaves the claim spent. Business effects and `SUCCEEDED` commit together. If the failure journal is unavailable, the pending claim remains unusable. A minute-based sweep expires unused grants and marks abandoned claims older than ten minutes failed, skipping rows in active use. Expiry is enforced during use independently of the sweep.
+
+A download success records the decision to release the stream. The client may still disconnect. Upload rollback attempts to remove the new object. Check storage manually if cleanup fails or the transaction outcome is unknown. Database and object storage commits are separate.
+
+Apply V5 before exposing these endpoints. For emergency shutdown, block both `/api/admin/emergency-grants` and `/api/admin/emergency/**` at ingress while keeping ordinary access checks and the journal intact. See [HTTP tests](../src/test/java/com/incidentplatform/EmergencyAccessIT.java) and [migration tests](../src/test/java/com/incidentplatform/PostgresMigrationIT.java).
 
 ## Deployment and testing
 

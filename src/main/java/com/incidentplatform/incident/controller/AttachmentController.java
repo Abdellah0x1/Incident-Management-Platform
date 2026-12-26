@@ -42,7 +42,10 @@ public class AttachmentController {
     public ResponseEntity<Resource> downloadAttachment(
             @PathVariable Long incidentId,
             @PathVariable Long attachmentId) {
-        DownloadedAttachment downloaded = attachmentService.downloadAttachment(incidentId, attachmentId);
+        return downloadResponse(attachmentService.downloadAttachment(incidentId, attachmentId));
+    }
+
+    public static ResponseEntity<Resource> downloadResponse(DownloadedAttachment downloaded) {
 
         MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
         if (downloaded.contentType() != null && !downloaded.contentType().isBlank()) {

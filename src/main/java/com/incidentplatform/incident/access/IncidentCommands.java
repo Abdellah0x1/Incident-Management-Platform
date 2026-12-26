@@ -53,6 +53,26 @@ public class IncidentCommands {
 
     public record Authorized(Incident incident, User actor) {}
 
+    public record Locked(Incident incident, Service service, User actor, User assignee) {}
+
+    /** Same lock order and candidate checks as normal commands. This returns data, never a grant. */
+    public Locked lockEmergency(Long incidentId, Long serviceId, Long targetId, long actorId, long generation) {
+        var incident = incidentId == null ? null : incidents.findForUpdate(incidentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Incident", "id", incidentId));
+        if (incident != null && (incident.getService() == null || !serviceId.equals(incident.getService().getId()))) {
+            throw new ConflictException("SERVICE_CHANGED", "Primary service changed");
+        }
+        var service = lockService(serviceId);
+        var participants = users.lockParticipants(actorId, targetId == null ? actorId : targetId);
+        var actor = auth.getCurrentUser();
+        if (actor.getId() != actorId || !actor.isPlatformAdmin()
+                || actor.getSessionGeneration() != generation || service.getOwnerTeamId() == null) {
+            throw new AccessDeniedException("Emergency access denied");
+        }
+        return new Locked(incident, service, actor, eligibleAssignee(participants, targetId, serviceId));
+    }
+
+
     public Authorized require(Long incidentId, IncidentAction action) {
         var command = lockCommand(incidentId);
         access.requireAction(command.actor(), command.incident(), action);

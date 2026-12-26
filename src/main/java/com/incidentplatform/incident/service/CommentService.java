@@ -3,6 +3,8 @@ package com.incidentplatform.incident.service;
 import com.incidentplatform.common.dto.PageResponse;
 import com.incidentplatform.incident.access.IncidentAction;
 import com.incidentplatform.incident.access.IncidentCommands;
+import com.incidentplatform.incident.emergency.EmergencyPermit;
+import com.incidentplatform.incident.emergency.EmergencyGrant.Action;
 import com.incidentplatform.identity.entity.User;
 import com.incidentplatform.incident.dto.request.CreateCommentRequest;
 import com.incidentplatform.incident.dto.response.CommentResponse;
@@ -32,7 +34,15 @@ public class CommentService {
 
     @Transactional
     public CommentResponse addComment(Long incidentId, CreateCommentRequest request) {
-        var command = commands.require(incidentId, IncidentAction.COMMENT);
+        return add(commands.require(incidentId, IncidentAction.COMMENT), request);
+    }
+
+    public CommentResponse emergencyComment(EmergencyPermit permit, CreateCommentRequest request) {
+        var locked = permit.require(Action.COMMENT);
+        return add(new IncidentCommands.Authorized(locked.incident(), locked.actor()), request);
+    }
+
+    private CommentResponse add(IncidentCommands.Authorized command, CreateCommentRequest request) {
         Incident incident = command.incident();
         User currentUser = command.actor();
 
@@ -49,6 +59,16 @@ public class CommentService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResponse<CommentResponse> getComments(Long incidentId, Pageable pageable) {
         reads.require(incidentId, IncidentAction.READ_COMMENTS);
+        return page(incidentId, pageable);
+    }
+
+    public PageResponse<CommentResponse> emergencyPage(EmergencyPermit permit) {
+        var incident = permit.require(Action.READ_COMMENTS).incident();
+        var scope = permit.scope();
+        return page(incident.getId(), org.springframework.data.domain.PageRequest.of(scope.page(), scope.size()));
+    }
+
+    private PageResponse<CommentResponse> page(Long incidentId, Pageable pageable) {
         return PageResponse.from(
                 commentRepository.findByIncidentIdOrderByCreatedAtDesc(incidentId, pageable)
                         .map(commentMapper::toResponse)
