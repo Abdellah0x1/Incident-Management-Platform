@@ -64,6 +64,8 @@ public class SecurityConfig {
                                         "/actuator/health",
                                         "/actuator/info"
                                 ).permitAll()
+                                .requestMatchers("/api/admin/emergency-grants", "/api/admin/emergency/**")
+                                .hasAuthority("PLATFORM_ADMIN")
                                 .requestMatchers("/actuator/**").hasAuthority("PLATFORM_ADMIN")
                                 .anyRequest().authenticated());
         http.addFilterBefore(jwtAuthFilter,UsernamePasswordAuthenticationFilter.class);
