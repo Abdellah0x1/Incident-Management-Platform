@@ -37,6 +37,12 @@ class EmergencyController {
         return grants.issue(request);
     }
 
+    @ExceptionHandler(EmergencyExecutor.Expired.class)
+    @ResponseStatus(HttpStatus.GONE)
+    Map<String, String> expired() {
+        return Map.of("code", "GRANT_EXPIRED");
+    }
+
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     Map<String, String> unavailable() {
